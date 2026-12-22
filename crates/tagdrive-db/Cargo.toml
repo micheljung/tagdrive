@@ -11,6 +11,7 @@ description = "TagDrive SQLite persistence layer."
 [dependencies]
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "macros", "migrate"] }
 serde_json = "1"
+tracing = "0.1.45"
 
 [dev-dependencies]
 tempfile = "3"

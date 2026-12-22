@@ -6,6 +6,7 @@ use crate::ids::UserId;
 
 /// The authenticated user and their storage usage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Me {
     pub id: UserId,
     pub email: Option<String>,

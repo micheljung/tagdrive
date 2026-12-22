@@ -1,7 +1,9 @@
 //! Folder tree operations: root, get, children, path, create folder, rename/move.
 
+use std::collections::HashMap;
 use tagdrive_core::api::{ChangeKind, CreateFolder, NodeSnapshot, OnConflict, UpdateNode};
-use tagdrive_core::name::{name_key, normalize_name, numbered};
+
+use tagdrive_core::name::{name_key, normalize_name, numbered, with_suffix};
 use tagdrive_core::{NodeId, UserId};
 use tagdrive_db::nodes::{Node, KIND_FOLDER};
 use tagdrive_db::SqliteConnection;
@@ -13,8 +15,9 @@ use super::{
     Caller, DriveService, Page, ServiceError, ServiceResult,
 };
 
-/// Upper bound of `name (n).ext` attempts for `on_conflict=rename` / restore.
-const MAX_SUFFIX: u32 = 10_000;
+/// `name (n).ext` candidates tried for `on_conflict=rename` / restore, in batches of one query each; beyond the
+/// last batch a random suffix is used.
+const SUFFIX_BATCHES: [(u32, u32); 2] = [(1, 32), (33, 1000)];
 
 /// Route identifier stored with idempotency records of `POST /folders`.
 pub const ROUTE_CREATE_FOLDER: &str = "POST /folders";
@@ -36,9 +39,49 @@ pub async fn check_parent(
     Ok(p)
 }
 
+/// `quota.max_nodes`: one more node for `user_id` must stay within the cap (`node_limit_exceeded`).
+pub(crate) async fn check_node_cap(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    max_nodes: i64,
+) -> ServiceResult<()> {
+    if tagdrive_db::users::node_count(conn, user_id).await? >= max_nodes {
+        return Err(ServiceError::NodeLimitExceeded { max_nodes });
+    }
+    Ok(())
+}
+
+/// `limits.max_depth`: a subtree of height `height` (a single node = 0) placed directly under `parent_id` must
+/// not reach deeper than `max_depth` (`max_depth_exceeded`). The ancestor walk is bounded by `max_depth`.
+pub(crate) async fn check_depth(
+    conn: &mut SqliteConnection,
+    parent_id: &str,
+    height: i64,
+    max_depth: i64,
+) -> ServiceResult<()> {
+    let parent_depth = tagdrive_db::nodes::depth(conn, parent_id, max_depth).await?;
+    if parent_depth + 1 + height > max_depth {
+        return Err(ServiceError::MaxDepthExceeded { max_depth });
+    }
+    Ok(())
+}
+
+/// Height of the subtree under `node` (0 for files and empty folders), explored at most `max_depth` levels.
+pub(crate) async fn subtree_height(
+    conn: &mut SqliteConnection,
+    node: &Node,
+    max_depth: i64,
+) -> ServiceResult<i64> {
+    if node.kind != KIND_FOLDER {
+        return Ok(0);
+    }
+    Ok(tagdrive_db::nodes::subtree_height(conn, &node.id, max_depth).await?)
+}
+
 /// Resolve the final `(name, name_key)` for placing `name` (already NFC) under `parent_id`.
 /// A live sibling with the same key (other than `exclude`) → `name_conflict` with `Reject`, or the
-/// first free `name (n).ext` with `Rename`.
+/// first free `name (n).ext` with `Rename` (looked up in batches, one query per batch; after 1000 taken
+/// candidates a random suffix is used).
 pub async fn resolve_name(
     conn: &mut SqliteConnection,
     parent_id: &str,
@@ -61,12 +104,33 @@ pub async fn resolve_name(
             existing_id: Some(existing),
         });
     }
-    for n in 1..=MAX_SUFFIX {
-        let candidate = numbered(name, n);
-        let key = name_key(&candidate);
-        if taken(&mut *conn, &key).await?.is_none() {
-            return Ok((candidate, key));
+    for (first, last) in SUFFIX_BATCHES {
+        let candidates: Vec<(String, String)> = (first..=last)
+            .map(|n| {
+                let c = numbered(name, n);
+                let k = name_key(&c);
+                (c, k)
+            })
+            .collect();
+        let keys: Vec<&str> = candidates.iter().map(|(_, k)| k.as_str()).collect();
+        let keys_json = serde_json::to_string(&keys)
+            .map_err(|e| ServiceError::Internal(format!("encode name keys: {e}")))?;
+        let used: HashMap<String, String> =
+            tagdrive_db::nodes::taken_child_keys(&mut *conn, parent_id, &keys_json)
+                .await?
+                .into_iter()
+                .filter(|(_, id)| Some(id.as_str()) != exclude)
+                .collect();
+        if let Some(free) = candidates.into_iter().find(|(_, k)| !used.contains_key(k)) {
+            return Ok(free);
         }
+    }
+    // The last 12 hex digits of a UUIDv7 are random bits.
+    let random = uuid::Uuid::now_v7().simple().to_string();
+    let candidate = with_suffix(name, &random[20..]);
+    let key = name_key(&candidate);
+    if taken(&mut *conn, &key).await?.is_none() {
+        return Ok((candidate, key));
     }
     Err(ServiceError::NameConflict {
         existing_id: Some(existing),
@@ -155,8 +219,38 @@ impl DriveService {
     pub async fn path(&self, user: UserId, id: NodeId) -> ServiceResult<Vec<NodeSnapshot>> {
         let mut conn = self.db().read().await?;
         let n = authz::node(&mut conn, &user.to_string(), id).await?;
-        let rows = tagdrive_db::nodes::path(&mut conn, &n.id).await?;
+        let rows = tagdrive_db::nodes::path(&mut conn, &n.id, self.config().max_depth).await?;
         node_snapshots(&mut conn, &rows).await
+    }
+
+    /// `GET /tree`: every node of the user (root, live and trashed, labels included) ordered by id;
+    /// `after` is the `next` token of the previous page. Used for resync (plan §3.9).
+    pub async fn tree(
+        &self,
+        user: UserId,
+        after: Option<&str>,
+        limit: u32,
+    ) -> ServiceResult<Page<NodeSnapshot>> {
+        let after: Option<String> = after.map(decode_token).transpose()?;
+        let limit = clamp_limit(limit);
+        let mut conn = self.db().read().await?;
+        let rows = tagdrive_db::nodes::list_owner_page(
+            &mut conn,
+            &user.to_string(),
+            after.as_deref(),
+            limit + 1,
+        )
+        .await?;
+        let (rows, more) = split_page(rows, limit);
+        let next = if more {
+            rows.last().map(|r| encode_token(&r.id))
+        } else {
+            None
+        };
+        Ok(Page {
+            items: node_snapshots(&mut conn, &rows).await?,
+            next,
+        })
     }
 
     /// `POST /folders` (idempotent with `idem`).
@@ -180,6 +274,8 @@ impl DriveService {
                 let parent = check_parent(&mut *c, &user_id, req.parent_id).await?;
                 let (name, key) =
                     resolve_name(&mut *c, &parent.id, &name, req.on_conflict, None).await?;
+                check_node_cap(&mut *c, &user_id, self.config().max_nodes).await?;
+                check_depth(&mut *c, &parent.id, 0, self.config().max_depth).await?;
                 let node = Node {
                     id: NodeId::new().to_string(),
                     owner_id: user_id.clone(),
@@ -248,6 +344,9 @@ impl DriveService {
                 if tagdrive_db::nodes::is_self_or_descendant(&mut tx, &node.id, &parent.id).await? {
                     return Err(ServiceError::Cycle);
                 }
+                let max_depth = self.config().max_depth;
+                let height = subtree_height(&mut tx, &node, max_depth).await?;
+                check_depth(&mut tx, &parent.id, height, max_depth).await?;
                 parent.id
             }
             _ => cur_parent.clone(),

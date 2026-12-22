@@ -160,19 +160,31 @@ pub async fn try_reserve_pending(
     Ok(r.rows_affected() == 1)
 }
 
-/// Refund `n` bytes of reservation. Fails (CHECK) if it would drive `pending_bytes` negative,
-/// which indicates an accounting bug.
+/// Refund `n` bytes of reservation. A refund larger than `pending_bytes` indicates an accounting bug; it is
+/// clamped at 0 (logged as a warning) instead of failing the caller's transaction, and the next startup
+/// recomputation restores the model value.
 pub async fn refund_pending(conn: &mut SqliteConnection, id: &str, n: i64) -> Result<()> {
     if n == 0 {
         return Ok(());
     }
-    sqlx::query!(
-        "UPDATE users SET pending_bytes = pending_bytes - ? WHERE id = ?",
-        n,
-        id
-    )
-    .execute(conn)
-    .await?;
+    let current = sqlx::query_scalar!("SELECT pending_bytes FROM users WHERE id = ?", id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    let Some(current) = current else {
+        return Ok(());
+    };
+    if current < n {
+        tracing::warn!(
+            user = id,
+            pending_bytes = current,
+            refund = n,
+            "refund exceeds pending_bytes (accounting drift); clamped at 0"
+        );
+    }
+    let v = (current - n).max(0);
+    sqlx::query!("UPDATE users SET pending_bytes = ? WHERE id = ?", v, id)
+        .execute(conn)
+        .await?;
     Ok(())
 }
 
@@ -271,4 +283,14 @@ pub async fn recompute_used_all(conn: &mut SqliteConnection) -> Result<u64> {
     .execute(conn)
     .await?;
     Ok(r.rows_affected())
+}
+
+/// Number of nodes (live and trashed, root included) the user owns (`users.node_count`, trigger-maintained).
+pub async fn node_count(conn: &mut SqliteConnection, id: &str) -> Result<i64> {
+    Ok(
+        sqlx::query_scalar!("SELECT node_count FROM users WHERE id = ?", id)
+            .fetch_optional(conn)
+            .await?
+            .unwrap_or(0),
+    )
 }

@@ -88,6 +88,17 @@ pub async fn count_active(conn: &mut SqliteConnection, user_id: &str) -> Result<
     .await
 }
 
+/// Σ `declared_size` of the user's active (`receiving`/`processing`) sessions: bytes that may be staged on disk.
+pub async fn active_declared_bytes(conn: &mut SqliteConnection, user_id: &str) -> Result<i64> {
+    sqlx::query_scalar!(
+        r#"SELECT COALESCE(SUM(declared_size), 0) AS "v!: i64" FROM upload_sessions
+           WHERE user_id = ? AND status IN ('receiving', 'processing')"#,
+        user_id
+    )
+    .fetch_one(conn)
+    .await
+}
+
 /// Record a durable offset while `receiving`; also refreshes activity and expiry.
 pub async fn set_received(
     conn: &mut SqliteConnection,

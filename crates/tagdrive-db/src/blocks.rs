@@ -103,3 +103,73 @@ pub async fn referenced_without_row(
     .fetch_all(conn)
     .await
 }
+
+/// Lowercase hex JSON array (`["ab..", ...]`) of `hashes`, the bind format of [`possessed_sizes`].
+fn hex_json(hashes: &[&[u8]]) -> String {
+    let hex: Vec<String> = hashes
+        .iter()
+        .map(|h| h.iter().map(|b| format!("{b:02x}")).collect())
+        .collect();
+    serde_json::Value::from(hex).to_string()
+}
+
+/// Commit validation (§3.6c) in one set-based query: the `(hash, size)` of every hash in `hashes` that `user_id`
+/// **possesses** (a lease or one of the user's manifests references it) and that has a `blocks` row.
+///
+/// Possession is evaluated first and the `blocks` table is read only for possessed hashes (`CROSS JOIN` fixes the
+/// join order), so the work done for a hash the caller does not possess is the same whether or not another user
+/// stored it — no timing oracle on foreign block existence. Duplicates in `hashes` are ignored.
+pub async fn possessed_sizes(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    hashes: &[&[u8]],
+) -> Result<Vec<(Vec<u8>, i64)>> {
+    if hashes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let json = hex_json(hashes);
+    let rows = sqlx::query!(
+        r#"WITH req(hash) AS MATERIALIZED (
+               SELECT DISTINCT unhex(value) FROM json_each(?2)
+           ),
+           owned(hash) AS MATERIALIZED (
+               SELECT r.hash FROM req r
+               WHERE EXISTS (SELECT 1 FROM block_leases l WHERE l.user_id = ?1 AND l.hash = r.hash)
+                  OR EXISTS (SELECT 1 FROM revision_blocks rb
+                             WHERE rb.owner_id = ?1 AND rb.block_hash = r.hash)
+           )
+           SELECT b.hash AS "hash!: Vec<u8>", b.size AS "size!: i64"
+           FROM owned o CROSS JOIN blocks b ON b.hash = o.hash"#,
+        user_id,
+        json
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.hash, r.size)).collect())
+}
+
+/// Query plan of [`possessed_sizes`] (`EXPLAIN QUERY PLAN` detail lines, in order) — used by tests to pin that
+/// `blocks` is only probed after the possession filter. The SQL must stay identical to [`possessed_sizes`].
+#[doc(hidden)]
+pub async fn possessed_sizes_plan(conn: &mut SqliteConnection) -> Result<Vec<String>> {
+    use sqlx::Row as _;
+    let rows = sqlx::query(
+        r#"EXPLAIN QUERY PLAN
+           WITH req(hash) AS MATERIALIZED (
+               SELECT DISTINCT unhex(value) FROM json_each(?2)
+           ),
+           owned(hash) AS MATERIALIZED (
+               SELECT r.hash FROM req r
+               WHERE EXISTS (SELECT 1 FROM block_leases l WHERE l.user_id = ?1 AND l.hash = r.hash)
+                  OR EXISTS (SELECT 1 FROM revision_blocks rb
+                             WHERE rb.owner_id = ?1 AND rb.block_hash = r.hash)
+           )
+           SELECT b.hash, b.size
+           FROM owned o CROSS JOIN blocks b ON b.hash = o.hash"#,
+    )
+    .bind("u")
+    .bind("[]")
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.iter().map(|r| r.get::<String, _>("detail")).collect())
+}

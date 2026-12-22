@@ -34,6 +34,32 @@ cargo build --workspace
 cargo test --workspace
 ```
 
+## Command-line client
+
+`tagdrive-cli` talks to a server with a personal access token (create one in the web UI under *Tokens*):
+
+```sh
+cargo build --release -p tagdrive-cli
+tagdrive-cli login --server https://drive.example.com --token tdp_...   # verified via /me, stored 0600
+tagdrive-cli ls /                         # list a folder (path or node id)
+tagdrive-cli mkdir -p projects/2026
+tagdrive-cli upload report.pdf projects/2026 --json   # only blocks the server lacks are sent
+tagdrive-cli download projects/2026/report.pdf ./report.pdf   # resumes interrupted downloads
+tagdrive-cli pull projects ./projects     # one-way mirror; re-run to apply remote changes incrementally
+tagdrive-cli labels create work && tagdrive-cli labels assign projects/2026/report.pdf work
+tagdrive-cli labels view work
+tagdrive-cli usage
+```
+
+The configuration lives in `~/.config/tagdrive/config.toml` (or `$TAGDRIVE_CLI_CONFIG`). If a file changed on
+the server since you last pulled it, `upload` keeps both versions by storing yours as
+`<name> (conflict <host> <date>).<ext>`. The sync protocol is specified in [docs/protocol.md](docs/protocol.md).
+
+> **CLI-only users:** personal access tokens stop working (`reauth_required`) when you have not logged in to the
+> web UI for more than `auth.max_offline_days` (default **30** days). The CLI then prints
+> "log in to the web UI once to reactivate your tokens" — log in to the web UI once and the existing tokens work
+> again. This lets administrators offboard users at the identity provider.
+
 ## Repository layout
 
 | Path | Contents |

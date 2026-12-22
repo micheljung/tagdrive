@@ -1,6 +1,8 @@
 //! Resumable upload sessions (browser path, plan §3.7, T4b).
 //!
-//! `POST /uploads` reserves `max(0, declared − target.size)` (new file: `declared`) in `pending_bytes`.
+//! `POST /uploads` reserves `max(0, declared − target.size)` (new file: `declared`) in `pending_bytes`, and the
+//! Σ `declared_size` of the user's active sessions (what may sit in staging files) is capped at the quota
+//! (`upload_staging_limit`).
 //! `PATCH` appends to `staging/<id>.part` under a per-session in-process `try_lock` (busy → `upload_busy`),
 //! truncating to the durable offset first and fsyncing before every `received_bytes` advance. `complete` flips
 //! `receiving → processing` and spawns a **supervised** completion task (under `ingest_permits`) that chunks the
@@ -171,6 +173,17 @@ impl StorageService {
                         .await?
                 {
                     return Err(ServiceError::QuotaExceeded);
+                }
+                // Staging bytes: every active session may stage its full declared size on disk, regardless of
+                // how much of it is reserved above (an overwrite reserves only the growth), so their sum is capped
+                // at the quota.
+                let quota = tagdrive_db::users::get(&mut *c, &user_id)
+                    .await?
+                    .ok_or(ServiceError::NotFound)?
+                    .quota_bytes;
+                let staged = tagdrive_db::uploads::active_declared_bytes(&mut *c, &user_id).await?;
+                if staged.saturating_add(declared) > quota {
+                    return Err(ServiceError::UploadStagingLimit);
                 }
                 let s = UploadSession {
                     id: UploadId::new().to_string(),
@@ -350,7 +363,23 @@ impl StorageService {
 
     /// `POST /uploads/{id}/complete`: `receiving → processing` (all bytes received) and spawn the completion
     /// task. Already `processing`/`committed` → current status (idempotent).
+    ///
+    /// Runs in a detached task awaited by the request, so a client disconnect cannot land between the
+    /// `processing` compare-and-set commit and spawning the completion task (which would strand the session in
+    /// `processing` until the next restart).
     pub async fn complete_upload(
+        &self,
+        caller: &Caller,
+        id: UploadId,
+    ) -> ServiceResult<UploadStatus> {
+        let svc = self.clone();
+        let caller = caller.clone();
+        tokio::spawn(async move { svc.complete_upload_detached(&caller, id).await })
+            .await
+            .map_err(|e| ServiceError::Internal(format!("upload completion request task: {e}")))?
+    }
+
+    async fn complete_upload_detached(
         &self,
         caller: &Caller,
         id: UploadId,

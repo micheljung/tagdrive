@@ -73,6 +73,18 @@ pub enum ServiceError {
     /// Commit/reservation would exceed the user's quota. 507 `quota_exceeded`.
     #[error("storage quota exceeded")]
     QuotaExceeded,
+    /// Σ declared size of the user's active upload sessions would exceed the quota. 507 `upload_staging_limit`.
+    #[error("active upload sessions would stage more than the storage quota")]
+    UploadStagingLimit,
+    /// The user owns `quota.max_nodes` nodes already. 507 `node_limit_exceeded`.
+    #[error("maximum number of files and folders reached")]
+    NodeLimitExceeded { max_nodes: i64 },
+    /// The node would be nested deeper than `limits.max_depth`. 409 `max_depth_exceeded`.
+    #[error("folder nesting too deep")]
+    MaxDepthExceeded { max_depth: i64 },
+    /// The request body did not arrive in time. 408 `body_timeout`.
+    #[error("request body was not received in time")]
+    BodyTimeout,
     /// Target is a folder. 409 `not_a_file`.
     #[error("target is not a file")]
     NotAFile,
@@ -146,6 +158,10 @@ impl ServiceError {
             Self::HashMismatch => "hash_mismatch",
             Self::RevisionConflict { .. } => "revision_conflict",
             Self::QuotaExceeded => "quota_exceeded",
+            Self::UploadStagingLimit => "upload_staging_limit",
+            Self::NodeLimitExceeded { .. } => "node_limit_exceeded",
+            Self::MaxDepthExceeded { .. } => "max_depth_exceeded",
+            Self::BodyTimeout => "body_timeout",
             Self::NotAFile => "not_a_file",
             Self::UploadBusy => "upload_busy",
             Self::UploadNotReceiving { .. } => "upload_not_receiving",
@@ -177,7 +193,11 @@ impl ServiceError {
             | Self::UploadProcessing
             | Self::OffsetMismatch { .. }
             | Self::UploadIncomplete { .. } => StatusCode::CONFLICT,
-            Self::QuotaExceeded => StatusCode::INSUFFICIENT_STORAGE,
+            Self::QuotaExceeded | Self::UploadStagingLimit | Self::NodeLimitExceeded { .. } => {
+                StatusCode::INSUFFICIENT_STORAGE
+            }
+            Self::MaxDepthExceeded { .. } => StatusCode::CONFLICT,
+            Self::BodyTimeout => StatusCode::REQUEST_TIMEOUT,
             Self::TooManyUploads => StatusCode::TOO_MANY_REQUESTS,
             Self::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
             Self::LengthRequired => StatusCode::LENGTH_REQUIRED,
@@ -221,6 +241,10 @@ impl From<ServiceError> for ApiError {
                 current_revision_id,
             } => Some(json!({ "current_revision_id": current_revision_id })),
             ServiceError::UploadNotReceiving { status } => Some(json!({ "status": status })),
+            ServiceError::NodeLimitExceeded { max_nodes } => {
+                Some(json!({ "max_nodes": max_nodes }))
+            }
+            ServiceError::MaxDepthExceeded { max_depth } => Some(json!({ "max_depth": max_depth })),
             ServiceError::OffsetMismatch { received_bytes }
             | ServiceError::UploadIncomplete { received_bytes } => {
                 Some(json!({ "received_bytes": received_bytes }))
@@ -270,6 +294,22 @@ mod tests {
             (ServiceError::InvalidCursor, 400, "invalid_cursor"),
             (ServiceError::CursorExpired, 410, "cursor_expired"),
             (ServiceError::Internal("secret".into()), 500, "internal"),
+            (
+                ServiceError::UploadStagingLimit,
+                507,
+                "upload_staging_limit",
+            ),
+            (
+                ServiceError::NodeLimitExceeded { max_nodes: 1 },
+                507,
+                "node_limit_exceeded",
+            ),
+            (
+                ServiceError::MaxDepthExceeded { max_depth: 1 },
+                409,
+                "max_depth_exceeded",
+            ),
+            (ServiceError::BodyTimeout, 408, "body_timeout"),
         ];
         for (e, status, code) in cases {
             let api = ApiError::from(e);

@@ -48,6 +48,26 @@ jobs:
         env:
           KEYCLOAK_URL: http://127.0.0.1:8080
         run: cargo test -p tagdrive-server --test keycloak -- --nocapture
+      # Same realm through the web UI: web/e2e/keycloak.spec.ts logs in via the Keycloak form (alice, admin group).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build web UI
+        working-directory: web
+        run: npm ci && npm run build
+      - run: cargo build --release -p tagdrive-server --bin tagdrive
+        env:
+          TAGDRIVE_REQUIRE_WEB: "1"
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - name: keycloak.spec.ts
+        working-directory: web
+        env:
+          KEYCLOAK_URL: http://127.0.0.1:8080
+          TAGDRIVE_BIN: ${{ github.workspace }}/target/release/tagdrive
+        run: npx playwright test keycloak.spec.ts --trace off
       - if: failure()
         run: docker logs keycloak
 

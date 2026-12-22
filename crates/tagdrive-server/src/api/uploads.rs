@@ -95,10 +95,12 @@ pub async fn append(
             ApiError::bad_request("upload_offset_required", "Upload-Offset header required")
         })?;
     let len = content_length(&headers)?;
+    let (reader, timed_out) = body_reader(state.limits(), body);
     let received = state
         .storage()
-        .append_upload(user_id(&auth)?, id, offset, len, body_reader(body))
-        .await?;
+        .append_upload(user_id(&auth)?, id, offset, len, reader)
+        .await
+        .map_err(|e| timed_out.map(e))?;
     Ok((StatusCode::NO_CONTENT, offset_headers(received, None)).into_response())
 }
 

@@ -13,6 +13,7 @@ pub mod hooks;
 pub mod limits;
 pub mod maintenance;
 pub mod service;
+pub mod spa;
 #[allow(dead_code)]
 pub mod state;
 pub mod telemetry;

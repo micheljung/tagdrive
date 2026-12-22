@@ -183,7 +183,7 @@ impl TestServer {
         let blocks = self.data.path().join("blocks");
         let mut n = 0;
         for d1 in std::fs::read_dir(&blocks).unwrap().flatten() {
-            if d1.file_name() == ".tmp" {
+            if d1.file_name() == ".tmp" || !d1.file_type().unwrap().is_dir() {
                 continue;
             }
             for d2 in std::fs::read_dir(d1.path()).unwrap().flatten() {
@@ -275,5 +275,44 @@ impl User {
             )
             .await
             .unwrap()
+    }
+}
+
+impl User {
+    /// Uploads `len` deterministic bytes (seed) as a new file `name` under `parent` (block protocol).
+    pub async fn upload(
+        &self,
+        parent: tagdrive_core::NodeId,
+        name: &str,
+        len: u64,
+        seed: u64,
+    ) -> NodeSnapshot {
+        let dir = tagdrive_testkit::temp_dir();
+        let p = random_file(dir.path(), "f", len, seed);
+        let (r, _) = self
+            .api
+            .upload_file(&tagdrive_testkit::Target::new_file(parent, name), &p)
+            .await
+            .unwrap_or_else(|e| panic!("upload {name}: {e}"));
+        r.node
+    }
+
+    /// Creates folder `name` under `parent` over HTTP (rejecting conflicts).
+    pub async fn mkdir(&self, parent: tagdrive_core::NodeId, name: &str) -> NodeSnapshot {
+        self.api
+            .create_folder(parent, name, tagdrive_core::api::OnConflict::Reject)
+            .await
+            .unwrap_or_else(|e| panic!("create folder {name}: {e}"))
+    }
+
+    /// Names of the live children of `id`, by name key.
+    pub async fn names(&self, id: tagdrive_core::NodeId) -> Vec<String> {
+        self.api
+            .children(id)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|n| n.name)
+            .collect()
     }
 }

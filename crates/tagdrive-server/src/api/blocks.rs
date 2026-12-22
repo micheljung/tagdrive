@@ -56,10 +56,12 @@ pub async fn put_block(
 ) -> ApiResult<Json<PutBlockResult>> {
     let hash = parse_hash(&hash)?;
     let len = content_length(&headers)?;
+    let (reader, timed_out) = body_reader(state.limits(), body);
     let r = state
         .storage()
-        .put_block(&auth.user_id, hash, len, body_reader(body))
-        .await?;
+        .put_block(&auth.user_id, hash, len, reader)
+        .await
+        .map_err(|e| timed_out.map(e))?;
     Ok(Json(r))
 }
 
@@ -86,7 +88,7 @@ pub async fn get_block(
             ),
             (
                 header::CACHE_CONTROL,
-                HeaderValue::from_static("private, max-age=31536000, immutable"),
+                HeaderValue::from_static("private, no-store"),
             ),
         ],
         body,

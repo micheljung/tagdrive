@@ -69,6 +69,70 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
 
+  # Web UI (M6): type check, unit tests, production build and the JS size budget (< 150 KB gzip).
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: npm run size
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 3
+
+  # AC22–AC24 in a browser: release `tagdrive` with the embedded UI + `tagdrive-mock-idp`, Playwright (Chromium).
+  e2e:
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - run: npm ci
+        working-directory: web
+      # Separate invocations: the testkit enables tagdrive-server's `test-hooks` feature (feature unification).
+      - run: cargo build --release -p tagdrive-server --bin tagdrive
+        env:
+          TAGDRIVE_REQUIRE_WEB: "1"
+      - run: cargo build --release -p tagdrive-testkit --bin tagdrive-mock-idp
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npx playwright test --trace off
+        working-directory: web
+        env:
+          TAGDRIVE_BIN: ${{ github.workspace }}/target/release/tagdrive
+          MOCK_IDP_BIN: ${{ github.workspace }}/target/release/tagdrive-mock-idp
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: web/playwright-report
+          retention-days: 7
+
   # AC4 idle memory (non-blocking until M7): release binary + mock IdP, one login, idle, VmRSS < 30 MB.
   rss:
     runs-on: ubuntu-latest

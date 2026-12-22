@@ -6,6 +6,7 @@ use crate::ids::{LabelId, NodeId, RevisionId};
 
 /// Kind of a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum NodeKind {
     Folder,
@@ -37,6 +38,7 @@ impl NodeKind {
 /// `trash_root_id` (the node whose deletion trashed them; equal to `id` for a trash root, which
 /// also carries `original_parent_id`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct NodeSnapshot {
     pub id: NodeId,
     pub parent_id: Option<NodeId>,
@@ -59,6 +61,7 @@ pub struct NodeSnapshot {
 
 /// What to do when the target name is already taken by a live sibling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum OnConflict {
     /// Fail with `409 name_conflict` (default).
@@ -70,6 +73,7 @@ pub enum OnConflict {
 
 /// `POST /folders` body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreateFolder {
     pub parent_id: NodeId,
     pub name: String,
@@ -79,6 +83,7 @@ pub struct CreateFolder {
 
 /// `PATCH /nodes/{id}` body: rename and/or move. Absent fields are kept.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UpdateNode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,

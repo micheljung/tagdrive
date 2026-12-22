@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH req(hash) AS MATERIALIZED (\n               SELECT DISTINCT unhex(value) FROM json_each(?2)\n           ),\n           owned(hash) AS MATERIALIZED (\n               SELECT r.hash FROM req r\n               WHERE EXISTS (SELECT 1 FROM block_leases l WHERE l.user_id = ?1 AND l.hash = r.hash)\n                  OR EXISTS (SELECT 1 FROM revision_blocks rb\n                             WHERE rb.owner_id = ?1 AND rb.block_hash = r.hash)\n           )\n           SELECT b.hash AS \"hash!: Vec<u8>\", b.size AS \"size!: i64\"\n           FROM owned o CROSS JOIN blocks b ON b.hash = o.hash",
+  "describe": {
+    "columns": [
+      {
+        "name": "hash!: Vec<u8>",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "blocks",
+            "name": "hash"
+          }
+        }
+      },
+      {
+        "name": "size!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "blocks",
+            "name": "size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "fc3f484e301d0e5a5c9f47a6784bcba81cd088a310f1a0a6a10dcab7a8341ef4"
+}

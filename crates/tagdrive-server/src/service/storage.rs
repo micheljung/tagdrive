@@ -38,6 +38,8 @@ pub struct StorageSettings {
     /// Maximum bytes of one upload `PATCH` body.
     pub patch_max_bytes: u64,
     pub staging_dir: PathBuf,
+    /// Prefix directories scanned for orphan block files per maintenance pass (0 = off).
+    pub orphan_scan_dirs: u32,
 }
 
 impl StorageSettings {
@@ -53,6 +55,7 @@ impl StorageSettings {
             manifest_page_rows: i64::from(c.download.manifest_page_rows.max(1)),
             patch_max_bytes: c.limits.upload_patch_max_bytes,
             staging_dir: c.storage.data_dir.join(STAGING_DIR),
+            orphan_scan_dirs: c.gc.orphan_scan_dirs,
         }
     }
 

@@ -166,12 +166,15 @@ impl Default for AuthConfig {
 pub struct QuotaConfig {
     /// Quota assigned at first login (later changes don't affect existing users).
     pub default_bytes: u64,
+    /// Maximum number of nodes (files and folders, trashed included) per user.
+    pub max_nodes: u64,
 }
 
 impl Default for QuotaConfig {
     fn default() -> Self {
         Self {
             default_bytes: 10 * 1024 * 1024 * 1024,
+            max_nodes: 1_000_000,
         }
     }
 }
@@ -201,6 +204,10 @@ pub struct GcConfig {
     pub grace_secs: u64,
     /// Lifetime of a block lease granted by a direct PUT.
     pub lease_ttl_secs: u64,
+    /// Block prefix directories (`ab/cd/`, 65 536 in total) scanned per maintenance pass for orphan block files
+    /// (files without a `blocks` row, e.g. after a crash between promote and the lease transaction); 0 disables.
+    /// With the defaults a full cycle takes 128 passes ≈ 21 h.
+    pub orphan_scan_dirs: u32,
 }
 
 impl Default for GcConfig {
@@ -210,6 +217,7 @@ impl Default for GcConfig {
             interval_ms: None,
             grace_secs: 3600,
             lease_ttl_secs: 6 * 3600,
+            orphan_scan_dirs: 512,
         }
     }
 }
@@ -262,6 +270,14 @@ pub struct LimitsConfig {
     pub check_body_max_bytes: u64,
     /// Maximum size of one upload-session PATCH body.
     pub upload_patch_max_bytes: u64,
+    /// A JSON request body must arrive completely within this time (408 `body_timeout`).
+    pub body_read_timeout_secs: u64,
+    /// Streaming bodies (block PUT, upload PATCH) fail with 408 `body_timeout` when no data arrives for this long.
+    pub body_idle_timeout_secs: u64,
+    /// Maximum wait for a `json_body_permits` permit (503 `busy`).
+    pub json_permit_wait_secs: u64,
+    /// Maximum folder nesting depth (the root is depth 0).
+    pub max_depth: u32,
 }
 
 impl Default for LimitsConfig {
@@ -272,6 +288,10 @@ impl Default for LimitsConfig {
             commit_body_max_bytes: 8 * 1024 * 1024,
             check_body_max_bytes: 1024 * 1024,
             upload_patch_max_bytes: 8 * 1024 * 1024,
+            body_read_timeout_secs: 30,
+            body_idle_timeout_secs: 60,
+            json_permit_wait_secs: 30,
+            max_depth: 256,
         }
     }
 }
@@ -359,7 +379,7 @@ impl Config {
         if self.storage.data_dir.as_os_str().is_empty() {
             errs.push("storage.data_dir must not be empty".into());
         }
-        let positive: [(&str, u64); 16] = [
+        let positive: [(&str, u64); 21] = [
             ("auth.session_idle_hours", self.auth.session_idle_hours),
             ("auth.max_pending_logins", self.auth.max_pending_logins),
             (
@@ -394,6 +414,20 @@ impl Config {
                 "limits.upload_patch_max_bytes",
                 self.limits.upload_patch_max_bytes,
             ),
+            (
+                "limits.body_read_timeout_secs",
+                self.limits.body_read_timeout_secs,
+            ),
+            (
+                "limits.body_idle_timeout_secs",
+                self.limits.body_idle_timeout_secs,
+            ),
+            (
+                "limits.json_permit_wait_secs",
+                self.limits.json_permit_wait_secs,
+            ),
+            ("limits.max_depth", self.limits.max_depth.into()),
+            ("quota.max_nodes", self.quota.max_nodes),
         ];
         errs.extend(
             positive
@@ -503,6 +537,12 @@ mod tests {
             assert_eq!(c.gc.grace_secs, 3600);
             assert_eq!(c.download.manifest_page_rows, 1000);
             assert_eq!(c.trash.retention_days, 30);
+            assert_eq!(c.quota.max_nodes, 1_000_000);
+            assert_eq!(c.limits.max_depth, 256);
+            assert_eq!(c.limits.body_read_timeout_secs, 30);
+            assert_eq!(c.limits.body_idle_timeout_secs, 60);
+            assert_eq!(c.limits.json_permit_wait_secs, 30);
+            assert_eq!(c.gc.orphan_scan_dirs, 512);
             assert!(c.oidc.use_userinfo);
             assert!(c.secure_cookies());
             Ok(())

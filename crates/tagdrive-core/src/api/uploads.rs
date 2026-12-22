@@ -14,6 +14,7 @@ pub const UPLOAD_LENGTH_HEADER: &str = "upload-length";
 /// (parent and name are then taken from the target) and optionally `base_revision_id` (defaults to
 /// the target's current revision at session creation).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreateUpload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<NodeId>,
@@ -33,6 +34,7 @@ pub struct CreateUpload {
 
 /// Session state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum UploadState {
     Receiving,
@@ -72,6 +74,7 @@ impl UploadState {
 
 /// Session status (`POST /uploads`, `GET /uploads/{id}`, `POST /uploads/{id}/complete`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UploadStatus {
     pub id: UploadId,
     pub status: UploadState,

@@ -143,15 +143,16 @@ pub async fn list_owner_page(
     .await
 }
 
-/// Ancestors of `id` including itself, root first (`GET /nodes/{id}/path`).
-pub async fn path(conn: &mut SqliteConnection, id: &str) -> Result<Vec<Node>> {
+/// Ancestors of `id` including itself, root first (`GET /nodes/{id}/path`). The walk stops after `max_depth`
+/// ancestors, so a corrupted (cyclic or over-deep) parent chain cannot run away.
+pub async fn path(conn: &mut SqliteConnection, id: &str, max_depth: i64) -> Result<Vec<Node>> {
     sqlx::query_as!(
         Node,
         r#"WITH RECURSIVE up(id, depth) AS (
                SELECT ?1, 0
                UNION ALL
                SELECT n.parent_id, up.depth + 1 FROM nodes n JOIN up ON n.id = up.id
-               WHERE n.parent_id IS NOT NULL
+               WHERE n.parent_id IS NOT NULL AND up.depth < ?2
            )
            SELECT n.id AS "id!", n.owner_id AS "owner_id!", n.parent_id, n.kind AS "kind!",
                   n.name AS "name!", n.name_key AS "name_key!", n.current_revision_id,
@@ -160,10 +161,83 @@ pub async fn path(conn: &mut SqliteConnection, id: &str) -> Result<Vec<Node>> {
                   n.original_parent_id
            FROM up JOIN nodes n ON n.id = up.id
            ORDER BY up.depth DESC"#,
-        id
+        id,
+        max_depth
     )
     .fetch_all(conn)
     .await
+}
+
+/// Depth of `id` below its root (root = 0), counting at most `limit` ancestors (returns `limit` if deeper).
+pub async fn depth(conn: &mut SqliteConnection, id: &str, limit: i64) -> Result<i64> {
+    sqlx::query_scalar!(
+        r#"WITH RECURSIVE up(id, depth) AS (
+               SELECT ?1, 0
+               UNION ALL
+               SELECT n.parent_id, up.depth + 1 FROM nodes n JOIN up ON n.id = up.id
+               WHERE n.parent_id IS NOT NULL AND up.depth < ?2
+           )
+           SELECT MAX(depth) AS "v!: i64" FROM up"#,
+        id,
+        limit
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// Height of the subtree under `id` (a leaf = 0), explored at most `limit` levels deep (returns `limit` if
+/// deeper). Includes trashed descendants.
+pub async fn subtree_height(conn: &mut SqliteConnection, id: &str, limit: i64) -> Result<i64> {
+    sqlx::query_scalar!(
+        r#"WITH RECURSIVE sub(id, depth) AS (
+               SELECT ?1, 0
+               UNION ALL
+               SELECT n.id, sub.depth + 1 FROM nodes n JOIN sub ON n.parent_id = sub.id
+               WHERE sub.depth < ?2
+           )
+           SELECT MAX(depth) AS "v!: i64" FROM sub"#,
+        id,
+        limit
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// Up to `limit` children of `parent_id` in any trash state (batched purge; no ordering).
+pub async fn any_children(
+    conn: &mut SqliteConnection,
+    parent_id: &str,
+    limit: i64,
+) -> Result<Vec<Node>> {
+    sqlx::query_as!(
+        Node,
+        "SELECT id, owner_id, parent_id, kind, name, name_key, current_revision_id, size, version,
+                created_at, updated_at, trashed_at, trash_root_id, original_parent_id
+         FROM nodes WHERE parent_id = ? LIMIT ?",
+        parent_id,
+        limit
+    )
+    .fetch_all(conn)
+    .await
+}
+
+/// `(name_key, id)` of the live children of `parent_id` whose `name_key` is in `keys_json` (a JSON array of
+/// strings) — one indexed lookup per key in a single query (auto-rename suffix search).
+pub async fn taken_child_keys(
+    conn: &mut SqliteConnection,
+    parent_id: &str,
+    keys_json: &str,
+) -> Result<Vec<(String, String)>> {
+    let rows = sqlx::query!(
+        r#"SELECT n.name_key AS "k!: String", n.id AS "id!: String"
+           FROM json_each(?2) j CROSS JOIN nodes n
+           WHERE n.parent_id = ?1 AND n.name_key = j.value AND n.trashed_at IS NULL"#,
+        parent_id,
+        keys_json
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.k, r.id)).collect())
 }
 
 /// Cycle check for moves: true if `candidate_id == node_id` or `candidate_id` lies inside the

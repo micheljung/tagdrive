@@ -308,3 +308,58 @@ async fn ac15_pending_recomputed_on_startup() {
     assert_eq!(srv.model_pending(&a.id).await, 405_000);
     srv.finish();
 }
+
+#[tokio::test]
+async fn ac16_usage_includes_trash() {
+    let srv = TestServer::start_with(&[("QUOTA__DEFAULT_BYTES", "50000000")]).await;
+    let a = srv.user("alice").await;
+    let b = srv.user("bob").await;
+    let me = a.api.me().await.unwrap();
+    assert_eq!((me.quota_bytes, me.used_bytes), (50_000_000, 0));
+    let dir = tagdrive_testkit::temp_dir();
+    let p = random_file(dir.path(), "x", MIB, 60);
+    let (x, _) = a
+        .api
+        .upload_file(&Target::new_file(a.root.id, "x"), &p)
+        .await
+        .unwrap();
+    let f = a.mkdir(a.root.id, "f").await;
+    let y = a.upload(f.id, "y", 300_000, 61).await;
+    assert_eq!(a.api.me().await.unwrap().used_bytes, MIB + 300_000);
+    // Trashing does not change usage.
+    a.api.trash_node(x.node.id).await.unwrap();
+    a.api.trash_node(f.id).await.unwrap();
+    assert_eq!(a.api.me().await.unwrap().used_bytes, MIB + 300_000);
+    // Dedup: bob uploading the same bytes is charged in full; alice's usage is not reduced.
+    b.api
+        .upload_file(&Target::new_file(b.root.id, "x"), &p)
+        .await
+        .unwrap();
+    assert_eq!(b.api.me().await.unwrap().used_bytes, MIB);
+    assert_eq!(a.api.me().await.unwrap().used_bytes, MIB + 300_000);
+    // Purge reduces usage by the current-revision size.
+    a.api.purge(x.node.id).await.unwrap();
+    assert_eq!(a.api.me().await.unwrap().used_bytes, 300_000);
+    // A new revision replaces the old size.
+    a.api.restore(f.id).await.unwrap();
+    let p2 = random_file(dir.path(), "y2", 100_000, 62);
+    a.api
+        .upload_file(
+            &Target::Revision {
+                node: y.id,
+                base: y.current_revision_id,
+            },
+            &p2,
+        )
+        .await
+        .unwrap();
+    assert_eq!(a.api.me().await.unwrap().used_bytes, 100_000);
+    a.api.empty_trash().await.unwrap();
+    assert_eq!(
+        a.api.me().await.unwrap().used_bytes,
+        100_000,
+        "nothing left in trash"
+    );
+    assert_eq!(b.api.me().await.unwrap().used_bytes, MIB);
+    srv.finish();
+}

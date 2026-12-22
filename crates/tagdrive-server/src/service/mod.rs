@@ -46,7 +46,7 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// Maximum page size of every listing.
 pub const MAX_PAGE: u32 = 1000;
 
-/// Retention knobs of the service.
+/// Retention knobs and tree limits of the service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ServiceConfig {
     /// Trash roots older than this are purged by [`DriveService::purge_expired`] (default 30 d).
@@ -55,6 +55,12 @@ pub struct ServiceConfig {
     pub change_retention_ms: i64,
     /// Stored idempotent responses older than this are pruned (24 h).
     pub idempotency_retention_ms: i64,
+    /// Nodes per user (`quota.max_nodes`).
+    pub max_nodes: i64,
+    /// Maximum node depth below the root (`limits.max_depth`).
+    pub max_depth: i64,
+    /// Nodes deleted per purge transaction (trash purge/empty/retention run in bounded batches).
+    pub purge_batch: usize,
 }
 
 impl Default for ServiceConfig {
@@ -63,6 +69,9 @@ impl Default for ServiceConfig {
             trash_retention_ms: 30 * DAY_MS,
             change_retention_ms: 90 * DAY_MS,
             idempotency_retention_ms: DAY_MS,
+            max_nodes: 1_000_000,
+            max_depth: 256,
+            purge_batch: 500,
         }
     }
 }
@@ -72,6 +81,8 @@ impl ServiceConfig {
         let days = i64::try_from(config.trash.retention_days).unwrap_or(i64::MAX / DAY_MS);
         Self {
             trash_retention_ms: days.saturating_mul(DAY_MS),
+            max_nodes: i64::try_from(config.quota.max_nodes).unwrap_or(i64::MAX),
+            max_depth: i64::from(config.limits.max_depth),
             ..Self::default()
         }
     }
@@ -116,11 +127,7 @@ impl Caller {
 }
 
 /// One page of a keyset-paged listing; `next` is an opaque cursor (None = last page).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Page<T> {
-    pub items: Vec<T>,
-    pub next: Option<String>,
-}
+pub use tagdrive_core::api::Page;
 
 /// The drive service. Cheap to clone.
 #[derive(Clone)]

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO gc_candidates (hash, enqueued_at) VALUES (?, ?) ON CONFLICT (hash) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "7c60a2c838c00d2e8d3cee6a1c654dd92386b8443fd0e60026928e1ef16e6edd"
+}

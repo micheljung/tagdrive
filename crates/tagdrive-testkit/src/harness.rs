@@ -75,7 +75,7 @@ impl ServerProcessBuilder {
         self
     }
 
-    /// Maximum time to wait for readiness (default 30 s).
+    /// Maximum time to wait for readiness (default 120 s).
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -128,7 +128,9 @@ impl ServerProcess {
             current_dir: None,
             base_url: String::new(),
             ready_path: "/readyz".into(),
-            timeout: Duration::from_secs(30),
+            // Generous: a fresh data dir pre-creates 65 536 block prefix directories before the listener binds,
+            // which takes tens of seconds when many test servers start at once on a loaded machine.
+            timeout: Duration::from_secs(120),
         }
     }
 

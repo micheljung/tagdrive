@@ -33,16 +33,17 @@ pub struct Env {
 }
 
 pub async fn env() -> Env {
+    env_with(ServiceConfig::default()).await
+}
+
+/// [`env`] with a custom service configuration (limits, purge batch size).
+pub async fn env_with(config: ServiceConfig) -> Env {
     let dir = tempfile::tempdir().unwrap();
     let db = Db::open(&dir.path().join("meta.db")).await.unwrap();
     let clock = MockClock::new(T0);
     let notified = Arc::new(RecordingNotifier::default());
-    let svc = DriveService::new(
-        db.clone(),
-        Arc::new(clock.clone()),
-        ServiceConfig::default(),
-    )
-    .with_notifier(notified.clone());
+    let svc = DriveService::new(db.clone(), Arc::new(clock.clone()), config)
+        .with_notifier(notified.clone());
     Env {
         svc,
         db,

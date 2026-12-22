@@ -11,28 +11,37 @@ use crate::service::ServiceResult;
 pub enum HookPoint {
     /// Block PUT: body staged and verified, before `HashLocks` + promote (crash ⇒ block must not be present).
     PutAfterStage,
+    /// Block PUT: block promoted under `HashLocks`, before the lease tx (the detached finishing task must complete
+    /// even if the client disconnects here).
+    PutAfterPromote,
     /// Commit tx: after the new revision and its manifest rows were inserted (fault ⇒ full rollback).
     CommitAfterRevisionInsert,
     /// Upload completion: all blocks ingested, before the commit tx.
     CompletionBeforeCommit,
     /// Upload completion: commit tx done, before staging-file/lease cleanup.
     CompletionAfterCommit,
+    /// Change-feed long-poll: the query found no events, before awaiting the (already enabled) notification.
+    ChangesBeforeWait,
 }
 
 impl HookPoint {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 6] = [
         Self::PutAfterStage,
+        Self::PutAfterPromote,
         Self::CommitAfterRevisionInsert,
         Self::CompletionBeforeCommit,
         Self::CompletionAfterCommit,
+        Self::ChangesBeforeWait,
     ];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::PutAfterStage => "put_after_stage",
+            Self::PutAfterPromote => "put_after_promote",
             Self::CommitAfterRevisionInsert => "commit_after_revision_insert",
             Self::CompletionBeforeCommit => "completion_before_commit",
             Self::CompletionAfterCommit => "completion_after_commit",
+            Self::ChangesBeforeWait => "changes_before_wait",
         }
     }
 

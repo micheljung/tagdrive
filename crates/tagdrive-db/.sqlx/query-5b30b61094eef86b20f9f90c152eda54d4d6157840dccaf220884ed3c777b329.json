@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT n.name_key AS \"k!: String\", n.id AS \"id!: String\"\n           FROM json_each(?2) j CROSS JOIN nodes n\n           WHERE n.parent_id = ?1 AND n.name_key = j.value AND n.trashed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "k!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "name_key"
+          }
+        }
+      },
+      {
+        "name": "id!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "5b30b61094eef86b20f9f90c152eda54d4d6157840dccaf220884ed3c777b329"
+}

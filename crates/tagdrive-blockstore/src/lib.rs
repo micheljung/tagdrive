@@ -46,7 +46,7 @@ pub trait BlockStore: Send + Sync {
         R: AsyncRead + Unpin + Send;
 
     /// Move a staged block to its final location if absent, else discard it; fsyncs the target
-    /// directory in both cases (and newly created prefix directories with their parents).
+    /// directory in both cases (prefix directories are pre-created durably when the store opens).
     /// Fails with [`Error::HashMismatch`] if the staged content does not hash to `expect`.
     /// The caller must hold `HashLocks[expect]`.
     fn promote(

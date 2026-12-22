@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT node_count FROM users WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "node_count",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "node_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d095b125fab739de5d9c9413a8c8bebeddc68dcc394331e9ec5c4c203f87a134"
+}

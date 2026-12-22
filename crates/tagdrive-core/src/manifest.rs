@@ -8,6 +8,7 @@ use crate::hash::BlockHash;
 
 /// One block of a file, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ManifestEntry {
     pub hash: BlockHash,
     pub size: u32,

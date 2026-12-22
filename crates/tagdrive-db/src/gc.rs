@@ -109,3 +109,16 @@ pub async fn enqueue_unreferenced_unqueued(conn: &mut SqliteConnection, now: i64
     .await?;
     Ok(r.rows_affected())
 }
+
+/// Enqueue `hash` unless it is already queued (keeps an existing candidate's grace clock). Returns true if
+/// inserted. Used for orphan block files found by the incremental scan.
+pub async fn enqueue_if_absent(conn: &mut SqliteConnection, hash: &[u8], now: i64) -> Result<bool> {
+    let r = sqlx::query!(
+        "INSERT INTO gc_candidates (hash, enqueued_at) VALUES (?, ?) ON CONFLICT (hash) DO NOTHING",
+        hash,
+        now
+    )
+    .execute(conn)
+    .await?;
+    Ok(r.rows_affected() == 1)
+}

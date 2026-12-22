@@ -1,0 +1,255 @@
+<script lang="ts">
+  import { api } from '../lib/api';
+  import { folderHref } from '../lib/router.svelte';
+  import { toasts, uploads } from '../lib/stores.svelte';
+  import type { NodeSnapshot } from '../lib/types';
+  import Icon from '../components/Icon.svelte';
+  import Modal from '../components/Modal.svelte';
+  import NodeList from '../components/NodeList.svelte';
+
+  let { folder }: { folder: string | null } = $props();
+
+  let current = $state<NodeSnapshot | null>(null);
+  let trail = $state<NodeSnapshot[]>([]);
+  let nodes = $state<NodeSnapshot[]>([]);
+  let loading = $state(true);
+  let failed = $state<string | null>(null);
+  let dragDepth = $state(0);
+  let newOpen = $state(false);
+  let newName = $state('');
+  let picker: HTMLInputElement | undefined = $state();
+  let seq = 0;
+
+  async function load(id: string | null) {
+    const mine = ++seq;
+    loading = true;
+    failed = null;
+    try {
+      const node = id ? await api.node(id) : await api.root();
+      const [path, kids] = await Promise.all([id ? api.path(node.id) : Promise.resolve([node]), api.children(node.id)]);
+      if (mine !== seq) return;
+      current = node;
+      trail = path;
+      nodes = kids;
+    } catch (e) {
+      if (mine !== seq) return;
+      failed = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (mine === seq) loading = false;
+    }
+  }
+
+  const reload = () => void load(folder);
+
+  $effect(() => {
+    void load(folder);
+  });
+
+  // Refresh when an upload into this folder commits.
+  let lastCommitted = uploads.committed;
+  $effect(() => {
+    const c = uploads.committed;
+    if (c !== lastCommitted) {
+      lastCommitted = c;
+      reload();
+    }
+  });
+
+  async function createFolder(e: Event) {
+    e.preventDefault();
+    const name = newName.trim();
+    if (!name || !current) return;
+    try {
+      const f = await api.createFolder(current.id, name);
+      nodes = [...nodes, f];
+      newOpen = false;
+      newName = '';
+    } catch (err) {
+      toasts.error(err);
+    }
+  }
+
+  function addFiles(list: FileList | null | undefined) {
+    if (!list || list.length === 0 || !current) return;
+    uploads.add(Array.from(list), current.id);
+  }
+
+  function hasFiles(e: DragEvent) {
+    return Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  }
+</script>
+
+<div
+  class={["drive", { dragging: dragDepth > 0 }]}
+  role="region"
+  aria-label="Folder contents"
+  ondragenter={(e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth++;
+  }}
+  ondragover={(e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  }}
+  ondragleave={() => {
+    if (dragDepth > 0) dragDepth--;
+  }}
+  ondrop={(e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    addFiles(e.dataTransfer?.files);
+  }}
+  data-testid="dropzone"
+>
+  <div class="page-head">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      {#each trail as t, i (t.id)}
+        {#if i > 0}<Icon name="chevron" size={16} class="sep" />{/if}
+        {#if i === trail.length - 1}
+          <h1 aria-current="page">{t.parent_id === null ? 'My Drive' : t.name}</h1>
+        {:else}
+          <a href={folderHref(t.parent_id === null ? null : t.id)}>{t.parent_id === null ? 'My Drive' : t.name}</a>
+        {/if}
+      {:else}
+        <h1>My Drive</h1>
+      {/each}
+    </nav>
+    <span class="spacer"></span>
+    <button type="button" class="btn" onclick={() => (newOpen = true)} disabled={!current}>
+      <Icon name="folderPlus" size={17} /> New folder
+    </button>
+    <button type="button" class="btn primary" onclick={() => picker?.click()} disabled={!current}>
+      <Icon name="upload" size={17} /> Upload
+    </button>
+    <input
+      bind:this={picker}
+      type="file"
+      multiple
+      hidden
+      data-testid="file-input"
+      onchange={(e) => {
+        addFiles(e.currentTarget.files);
+        e.currentTarget.value = '';
+      }}
+    />
+  </div>
+
+  <div class="card list">
+    {#if failed}
+      <div class="empty"><Icon name="alert" size={28} /><strong>Couldn’t load this folder</strong>{failed}</div>
+    {:else if loading && nodes.length === 0}
+      <div class="empty">Loading…</div>
+    {:else}
+      <NodeList bind:nodes {reload}>
+        {#snippet empty()}
+          <div class="empty drop-hint">
+            <span class="big"><Icon name="upload" size={26} /></span>
+            <strong>This folder is empty</strong>
+            Drop files here, or use <em>Upload</em>.
+          </div>
+        {/snippet}
+      </NodeList>
+    {/if}
+  </div>
+
+  {#if dragDepth > 0}
+    <div class="overlay" aria-hidden="true">
+      <div><Icon name="upload" size={30} /><b>Drop to upload into “{current?.parent_id === null ? 'My Drive' : current?.name}”</b></div>
+    </div>
+  {/if}
+</div>
+
+<Modal bind:open={newOpen} title="New folder">
+  <form id="new-folder" onsubmit={createFolder}>
+    <label class="field">
+      <span>Folder name</span>
+      <!-- svelte-ignore a11y_autofocus -->
+      <input class="input" bind:value={newName} placeholder="Untitled folder" autofocus aria-label="Folder name" />
+    </label>
+  </form>
+  {#snippet actions()}
+    <button type="button" class="btn" onclick={() => (newOpen = false)}>Cancel</button>
+    <button type="submit" form="new-folder" class="btn primary" disabled={!newName.trim()}>Create</button>
+  {/snippet}
+</Modal>
+
+<style>
+  .drive {
+    position: relative;
+    min-height: calc(100vh - var(--header) - 56px);
+  }
+  .crumbs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .crumbs a {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--muted);
+    text-decoration: none;
+    padding: 0 4px;
+    border-radius: 6px;
+  }
+  .crumbs a:hover {
+    color: var(--ink);
+    background: var(--sunken);
+  }
+  .crumbs h1 {
+    padding: 0 4px;
+    overflow-wrap: anywhere;
+  }
+  .crumbs :global(.sep) {
+    color: var(--line-strong);
+  }
+  .list {
+    overflow: visible;
+  }
+  .big {
+    display: inline-grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .drop-hint em {
+    font-style: normal;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+  .overlay {
+    position: absolute;
+    inset: -8px;
+    z-index: 30;
+    display: grid;
+    place-items: center;
+    border: 2px dashed var(--accent);
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--drop) 88%, transparent);
+    pointer-events: none;
+    animation: fade 0.12s;
+  }
+  .overlay div {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    color: var(--accent);
+    font-size: 15px;
+  }
+  @media (max-width: 520px) {
+    .page-head .btn {
+      flex: 1;
+      justify-content: center;
+    }
+    .page-head .spacer {
+      flex-basis: 100%;
+    }
+  }
+</style>

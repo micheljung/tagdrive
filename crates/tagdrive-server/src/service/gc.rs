@@ -5,6 +5,12 @@
 //! - Sweep: candidates enqueued more than `gc.grace` ago, **per hash** under `HashLocks[h]`: a short tx deletes the
 //!   `blocks` row iff no manifest and no lease references it and removes the candidate; after commit the file is
 //!   unlinked (still under the lock). No transaction spans a batch.
+//!   A candidate without a `blocks` row whose hash nothing references is an orphan file (promoted, but the lease
+//!   tx never committed): its file is unlinked the same way.
+//! - Orphan scan ([`StorageService::scan_orphans`]): every maintenance pass lists `gc.orphan_scan_dirs` of the
+//!   65 536 `ab/cd/` prefix directories (round robin, cursor persisted in `schema_meta`) and enqueues block files
+//!   without a `blocks` row. Bounded work per pass; a full cycle covers every file (default ≈ 21 h), so files
+//!   orphaned by a crash between promote and the lease tx are eventually collected.
 //! - [`StorageService::recover`]: startup recovery before the listener binds.
 
 use serde::Serialize;
@@ -22,6 +28,12 @@ pub const METRIC_GC_DELETED: &str = "tagdrive_gc_blocks_deleted_total";
 const REAP_BATCH: i64 = 100;
 const LEASE_BATCH: i64 = 500;
 const SWEEP_BATCH: i64 = 500;
+
+/// Number of `ab/cd/` prefix directories.
+const PREFIX_DIRS: u32 = 65_536;
+
+/// `schema_meta` key of the orphan-scan position (next prefix directory index).
+pub const ORPHAN_SCAN_CURSOR: &str = "orphan_scan_cursor";
 
 /// Result of one GC pass.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -96,9 +108,19 @@ impl StorageService {
                 let _guard = self.locks().lock(&hash).await;
                 let mut tx = self.db().begin_write().await?;
                 let removed = tagdrive_db::gc::delete_block_if_unreferenced(&mut tx, raw).await?;
+                // No row and no reference: an orphan file (or nothing at all); safe under the hash lock, which
+                // every promote holds until its lease tx committed.
+                let orphan = !removed
+                    && tagdrive_db::blocks::get(&mut tx, raw).await?.is_none()
+                    && !tagdrive_db::blocks::is_referenced(&mut tx, raw).await?;
                 tagdrive_db::gc::remove(&mut tx, raw).await?;
                 tx.commit().await?;
-                if removed {
+                if orphan {
+                    if self.blocks().has(&hash).await? {
+                        self.blocks().delete(&hash).await?;
+                        deleted += 1;
+                    }
+                } else if removed {
                     self.blocks().delete(&hash).await?;
                     deleted += 1;
                 }
@@ -112,6 +134,72 @@ impl StorageService {
             metrics::counter!(METRIC_GC_DELETED).increment(deleted);
         }
         Ok((checked, deleted))
+    }
+
+    /// Orphan scan (see module docs): lists the next `dirs` prefix directories and enqueues every block file
+    /// without a `blocks` row (keeping an existing candidate's grace clock). Returns how many were enqueued.
+    pub async fn scan_orphans(&self, now: i64, dirs: u32) -> ServiceResult<u64> {
+        if dirs == 0 {
+            return Ok(0);
+        }
+        let start = {
+            let mut conn = self.db().read().await?;
+            tagdrive_db::meta::get(&mut conn, ORPHAN_SCAN_CURSOR)
+                .await?
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(0)
+                % PREFIX_DIRS
+        };
+        let dirs = dirs.min(PREFIX_DIRS);
+        let io = |e: std::io::Error| ServiceError::Internal(format!("orphan scan: {e}"));
+        let mut enqueued = 0;
+        for i in 0..dirs {
+            let idx = (start + i) % PREFIX_DIRS;
+            let dir = self
+                .blocks()
+                .blocks_dir()
+                .join(format!("{:02x}", idx >> 8))
+                .join(format!("{:02x}", idx & 0xff));
+            let mut rd = match tokio::fs::read_dir(&dir).await {
+                Ok(rd) => rd,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(io(e)),
+            };
+            let mut orphans = Vec::new();
+            while let Some(entry) = rd.next_entry().await.map_err(io)? {
+                let Ok(hash) = entry.file_name().to_string_lossy().parse::<BlockHash>() else {
+                    continue; // not a block file (fsck reports it)
+                };
+                if self.blocks().block_path(&hash) != entry.path() {
+                    continue;
+                }
+                let mut conn = self.db().read().await?;
+                if tagdrive_db::blocks::get(&mut conn, hash.as_bytes())
+                    .await?
+                    .is_none()
+                {
+                    orphans.push(hash);
+                }
+            }
+            if !orphans.is_empty() {
+                let mut tx = self.db().begin_write().await?;
+                for h in &orphans {
+                    if tagdrive_db::gc::enqueue_if_absent(&mut tx, h.as_bytes(), now).await? {
+                        enqueued += 1;
+                    }
+                }
+                tx.commit().await?;
+            }
+        }
+        let mut tx = self.db().begin_write().await?;
+        tagdrive_db::meta::set(
+            &mut tx,
+            ORPHAN_SCAN_CURSOR,
+            &((start + dirs) % PREFIX_DIRS).to_string(),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(enqueued)
     }
 
     /// One full GC pass: reapers, then the sweep.

@@ -7,6 +7,7 @@ use super::nodes::NodeSnapshot;
 
 /// Kind of a change event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub enum ChangeKind {
     /// A node was created (carries the new node).
     #[serde(rename = "node.created")]
@@ -75,6 +76,7 @@ impl ChangeKind {
 
 /// Snapshot payload of an event, as stored in `changes.payload`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ChangePayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<NodeSnapshot>,
@@ -85,6 +87,7 @@ pub struct ChangePayload {
 /// One change event. `node.*` events carry `node`, `label.*` events carry `label`; both are full
 /// snapshots so clients apply them as idempotent upserts/deletes keyed by id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ChangeEvent {
     /// Per-user, strictly increasing sequence number.
     pub seq: i64,
@@ -101,12 +104,20 @@ pub struct ChangeEvent {
 
 /// `GET /changes` response.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ChangesPage {
     pub events: Vec<ChangeEvent>,
     /// Cursor to pass on the next call (positioned after the last returned event).
     pub cursor: String,
     /// More events are available immediately.
     pub has_more: bool,
+}
+
+/// `GET /changes/cursor` response: a cursor positioned at the user's latest event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ChangeCursor {
+    pub cursor: String,
 }
 
 #[cfg(test)]

@@ -34,7 +34,7 @@ use crate::config::Config;
 use crate::hooks::CommitHooks;
 use crate::service::gc::RecoveryReport;
 use crate::state::AppState;
-use crate::{api, auth, maintenance};
+use crate::{api, auth, maintenance, spa};
 
 /// Builds the full HTTP router.
 pub fn build_router(state: AppState) -> Router {
@@ -49,11 +49,14 @@ pub fn build_router_with(state: AppState, extra: Option<Router<AppState>>) -> Ro
         .route("/readyz", get(api::health::readyz))
         .merge(auth::oidc::router())
         .nest("/api/v1", api::v1_router())
+        // Embedded SPA: client routes → index.html, hashed assets immutable; /api and /auth stay JSON 404 (AC22).
+        .fallback(spa::fallback)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             auth::csrf::middleware,
         ))
         .with_state(state)
+        .layer(axum::middleware::from_fn(spa::security_headers))
         .layer(TraceLayer::new_for_http().make_span_with(|req: &Request| {
             // Route template only: no raw path, query string, headers or cookies in logs.
             let route = req

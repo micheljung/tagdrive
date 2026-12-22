@@ -174,11 +174,10 @@ impl DriveService {
         node: NodeId,
         label: LabelId,
     ) -> ServiceResult<NodeSnapshot> {
-        self.change_labels(caller, node, async |tx, n, user_id, now| {
-            let l = authz::label(&mut *tx, user_id, label).await?;
-            Ok(tagdrive_db::labels::attach(&mut *tx, &n.id, &l.id, now).await?)
-        })
-        .await
+        let (mut tx, n, now) = self.begin_label_change(caller, node).await?;
+        let l = authz::label(&mut tx, &caller.user_id(), label).await?;
+        let changed = tagdrive_db::labels::attach(&mut tx, &n.id, &l.id, now).await?;
+        self.finish_label_change(caller, tx, n, changed, now).await
     }
 
     /// `DELETE /nodes/{id}/labels/{label_id}`.
@@ -188,11 +187,10 @@ impl DriveService {
         node: NodeId,
         label: LabelId,
     ) -> ServiceResult<NodeSnapshot> {
-        self.change_labels(caller, node, async |tx, n, user_id, _now| {
-            let l = authz::label(&mut *tx, user_id, label).await?;
-            Ok(tagdrive_db::labels::detach(&mut *tx, &n.id, &l.id).await?)
-        })
-        .await
+        let (mut tx, n, now) = self.begin_label_change(caller, node).await?;
+        let l = authz::label(&mut tx, &caller.user_id(), label).await?;
+        let changed = tagdrive_db::labels::detach(&mut tx, &n.id, &l.id).await?;
+        self.finish_label_change(caller, tx, n, changed, now).await
     }
 
     /// `PUT /nodes/{id}/labels`: replace the node's label set (duplicates ignored).
@@ -202,50 +200,59 @@ impl DriveService {
         node: NodeId,
         labels: &[LabelId],
     ) -> ServiceResult<NodeSnapshot> {
-        self.change_labels(caller, node, async |tx, n, user_id, now| {
-            let mut ids: Vec<String> = Vec::with_capacity(labels.len());
-            for l in labels {
-                let l = authz::label(&mut *tx, user_id, *l).await?;
-                if !ids.contains(&l.id) {
-                    ids.push(l.id);
-                }
+        let user_id = caller.user_id();
+        let (mut tx, n, now) = self.begin_label_change(caller, node).await?;
+        let mut ids: Vec<String> = Vec::with_capacity(labels.len());
+        for l in labels {
+            let l = authz::label(&mut tx, &user_id, *l).await?;
+            if !ids.contains(&l.id) {
+                ids.push(l.id);
             }
-            let before: Vec<String> = tagdrive_db::labels::for_node(&mut *tx, &n.id)
-                .await?
-                .into_iter()
-                .map(|l| l.id)
-                .collect();
-            tagdrive_db::labels::set_for_node(&mut *tx, &n.id, &ids, now).await?;
-            let mut after = ids;
-            after.sort();
-            let mut before = before;
-            before.sort();
-            Ok(before != after)
-        })
-        .await
+        }
+        let mut before: Vec<String> = tagdrive_db::labels::for_node(&mut tx, &n.id)
+            .await?
+            .into_iter()
+            .map(|l| l.id)
+            .collect();
+        tagdrive_db::labels::set_for_node(&mut tx, &n.id, &ids, now).await?;
+        let mut after = ids;
+        after.sort();
+        before.sort();
+        self.finish_label_change(caller, tx, n, before != after, now)
+            .await
     }
 
-    /// Shared body of label assignment: `f` returns whether the label set changed; if so the node
-    /// version is bumped and a `node.labels` event emitted. Trashed nodes → `node_trashed`.
-    async fn change_labels<F>(
+    /// Start of a label assignment: write tx plus the caller's node, which must be live
+    /// (`node_trashed`). (Plain helpers rather than an async-closure parameter keep the handler
+    /// futures `Send`.)
+    async fn begin_label_change(
         &self,
         caller: &Caller,
         node: NodeId,
-        f: F,
-    ) -> ServiceResult<NodeSnapshot>
-    where
-        F: AsyncFnOnce(&mut WriteTx, &Node, &str, i64) -> ServiceResult<bool>,
-    {
-        let user_id = caller.user_id();
+    ) -> ServiceResult<(WriteTx, Node, i64)> {
         let now = self.now();
         let mut tx = self.db().begin_write().await?;
-        let n = authz::node(&mut tx, &user_id, node).await?;
+        let n = authz::node(&mut tx, &caller.user_id(), node).await?;
         if n.trashed_at.is_some() {
             return Err(ServiceError::NodeTrashed);
         }
-        if !f(&mut tx, &n, &user_id, now).await? {
+        Ok((tx, n, now))
+    }
+
+    /// End of a label assignment: if the label set `changed`, bump the node version and emit a
+    /// `node.labels` event, then commit. Returns the node's snapshot.
+    async fn finish_label_change(
+        &self,
+        caller: &Caller,
+        mut tx: WriteTx,
+        n: Node,
+        changed: bool,
+        now: i64,
+    ) -> ServiceResult<NodeSnapshot> {
+        if !changed {
             return node_snapshot(&mut tx, &n).await;
         }
+        let user_id = caller.user_id();
         tagdrive_db::nodes::touch(&mut tx, &n.id, now).await?;
         let updated = tagdrive_db::nodes::get(&mut tx, &n.id)
             .await?

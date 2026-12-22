@@ -4,14 +4,18 @@
 //! ```text
 //! LOCK                     flock'ed by the running process (DataDirLock)
 //! blocks/.tmp/<uuid>       staged bodies (cleared at startup)
+//! blocks/.prefixes-v1      marker: all 256 + 65 536 prefix directories exist and are durable
 //! blocks/ab/cd/<hex>       promoted blocks, hex = 64-char lowercase BLAKE3
 //! ```
+//!
+//! All prefix directories are created (and their entries fsynced) once when the store is opened, so promote does
+//! the same work for every hash: no per-request "first block under this prefix" branch whose extra fsyncs would
+//! be a timing oracle on other users' blocks (security review M1).
 
-use std::collections::HashSet;
 use std::fs::File as StdFile;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use tagdrive_core::{BlockHash, Hasher};
 use tokio::fs::{self, File};
@@ -21,6 +25,12 @@ use crate::{BlockStore, Error, Result};
 
 /// Read buffer used while staging.
 const STAGE_BUF: usize = 64 * 1024;
+
+/// Marker file written after every prefix directory was created and made durable.
+pub const PREFIX_MARKER: &str = ".prefixes-v1";
+
+/// Threads creating prefix directories on first open.
+const PREFIX_THREADS: usize = 16;
 
 /// A fully written, fsynced temporary block with its computed hash and length.
 /// Dropping it (without a successful promote) deletes the temporary file.
@@ -77,22 +87,19 @@ pub struct FsBlockStore {
 struct Inner {
     blocks: PathBuf,
     tmp: PathBuf,
-    /// Two-byte prefixes whose `ab/` and `ab/cd/` directories this process has made durable.
-    durable_prefixes: Mutex<HashSet<[u8; 2]>>,
 }
 
 impl FsBlockStore {
-    /// Open (creating if needed) the store under `data_dir/blocks` and clear stale tmp files.
+    /// Open (creating if needed) the store under `data_dir/blocks`, make sure every prefix directory exists and
+    /// is durable (fast path: [`PREFIX_MARKER`]) and clear stale tmp files.
     pub async fn new(data_dir: impl AsRef<Path>) -> Result<Self> {
         let blocks = data_dir.as_ref().join("blocks");
         let tmp = blocks.join(".tmp");
         fs::create_dir_all(&tmp).await?;
+        let dir = blocks.clone();
+        blocking(move || ensure_prefix_dirs(&dir).map_err(Error::from)).await?;
         let store = Self {
-            inner: Arc::new(Inner {
-                blocks,
-                tmp,
-                durable_prefixes: Mutex::new(HashSet::new()),
-            }),
+            inner: Arc::new(Inner { blocks, tmp }),
         };
         store.clear_tmp().await?;
         Ok(store)
@@ -141,32 +148,11 @@ impl FsBlockStore {
 }
 
 impl Inner {
-    /// Blocking part of promote: ensure durable prefix dirs, rename-if-absent, fsync target dir.
+    /// Blocking part of promote: rename-if-absent, fsync the target directory (both branches). The prefix
+    /// directories already exist durably ([`ensure_prefix_dirs`]).
     fn promote_blocking(&self, mut staged: Staged) -> Result<()> {
         let hex = staged.hash.to_hex();
-        let d1 = self.blocks.join(&hex[0..2]);
-        let d2 = d1.join(&hex[2..4]);
-        let bytes = staged.hash.as_bytes();
-        let prefix = [bytes[0], bytes[1]];
-
-        let known = self
-            .durable_prefixes
-            .lock()
-            .expect("prefix set poisoned")
-            .contains(&prefix);
-        if !known {
-            create_dir_if_missing(&d1)?;
-            create_dir_if_missing(&d2)?;
-            // Make `cd` durable inside `ab`, and `ab` inside `blocks`. Done once per prefix per
-            // process even if another process run created them, so a crash cannot lose them.
-            fsync_dir(&d1)?;
-            fsync_dir(&self.blocks)?;
-            self.durable_prefixes
-                .lock()
-                .expect("prefix set poisoned")
-                .insert(prefix);
-        }
-
+        let d2 = self.blocks.join(&hex[0..2]).join(&hex[2..4]);
         let target = d2.join(&hex);
         match std::fs::symlink_metadata(&target) {
             Ok(_) => drop(staged), // already present: discard tmp
@@ -179,6 +165,41 @@ impl Inner {
         fsync_dir(&d2)?;
         Ok(())
     }
+}
+
+/// Creates the missing `ab/` and `ab/cd/` directories under `blocks` and makes their entries durable (fsync of
+/// every `ab/` and of `blocks/`), then writes and fsyncs [`PREFIX_MARKER`]. A no-op if the marker exists.
+fn ensure_prefix_dirs(blocks: &Path) -> io::Result<()> {
+    let marker = blocks.join(PREFIX_MARKER);
+    if marker.is_file() {
+        return Ok(());
+    }
+    let per_thread = 256 / PREFIX_THREADS;
+    std::thread::scope(|s| {
+        let workers: Vec<_> = (0..PREFIX_THREADS)
+            .map(|t| {
+                s.spawn(move || -> io::Result<()> {
+                    for a in t * per_thread..(t + 1) * per_thread {
+                        let d1 = blocks.join(format!("{a:02x}"));
+                        create_dir_if_missing(&d1)?;
+                        for b in 0..256 {
+                            create_dir_if_missing(&d1.join(format!("{b:02x}")))?;
+                        }
+                        fsync_dir(&d1)?;
+                    }
+                    Ok(())
+                })
+            })
+            .collect();
+        workers.into_iter().try_for_each(|w| {
+            w.join()
+                .map_err(|_| io::Error::other("prefix worker panicked"))?
+        })
+    })?;
+    fsync_dir(blocks)?;
+    let f = StdFile::create(&marker)?;
+    f.sync_all()?;
+    fsync_dir(blocks)
 }
 
 fn create_dir_if_missing(dir: &Path) -> io::Result<()> {
@@ -391,28 +412,37 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn promote_fsyncs_new_dirs() {
-        let (_dir, store) = store().await;
+    async fn prefix_dirs_precreated_at_open() {
+        let (dir, store) = store().await;
+        let blocks = store.blocks_dir();
+        assert!(blocks.join(PREFIX_MARKER).is_file());
+        let top: Vec<_> = std::fs::read_dir(blocks)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_type().unwrap().is_dir() && e.file_name() != ".tmp")
+            .collect();
+        assert_eq!(top.len(), 256);
+        for d1 in &top {
+            assert_eq!(std::fs::read_dir(d1.path()).unwrap().count(), 256);
+        }
+        // Promote into an existing (empty) prefix needs no directory creation.
         let data = b"fresh prefix".to_vec();
         let h = BlockHash::of(&data);
-        let hex = h.to_hex();
-        let d1 = store.blocks_dir().join(&hex[0..2]);
-        let d2 = d1.join(&hex[2..4]);
-        assert!(!d1.exists());
-
         let staged = store.stage(&data[..], 1024).await.unwrap();
         store.promote(staged, &h).await.unwrap();
-        assert!(d1.is_dir() && d2.is_dir());
-        assert_eq!(store.block_path(&h), d2.join(&hex));
-        assert_eq!(std::fs::read(d2.join(&hex)).unwrap(), data);
-        assert!(store.has(&h).await.unwrap());
-        let prefix = [h.as_bytes()[0], h.as_bytes()[1]];
-        assert!(store
-            .inner
-            .durable_prefixes
-            .lock()
-            .unwrap()
-            .contains(&prefix));
+        assert_eq!(std::fs::read(store.block_path(&h)).unwrap(), data);
+
+        // A missing directory is re-created on the next open unless the marker says all exist.
+        let hex = h.to_hex();
+        let other = blocks
+            .join(if &hex[0..2] == "00" { "01" } else { "00" })
+            .join("00");
+        std::fs::remove_dir(&other).unwrap();
+        std::fs::remove_file(blocks.join(PREFIX_MARKER)).unwrap();
+        let reopened = FsBlockStore::new(dir.path()).await.unwrap();
+        assert!(other.is_dir());
+        assert!(reopened.blocks_dir().join(PREFIX_MARKER).is_file());
+        assert!(reopened.has(&h).await.unwrap());
     }
 
     #[tokio::test]

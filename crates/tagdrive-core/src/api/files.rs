@@ -12,6 +12,7 @@ pub const MAX_CHECK_HASHES: usize = 10_000;
 
 /// `POST /blocks/check` body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CheckBlocks {
     pub hashes: Vec<BlockHash>,
 }
@@ -19,12 +20,14 @@ pub struct CheckBlocks {
 /// `POST /blocks/check` response: the requested hashes the caller does not possess (request order,
 /// duplicates removed). Says nothing about blocks held by other users.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CheckBlocksResult {
     pub missing: Vec<BlockHash>,
 }
 
 /// `PUT /blocks/{hash}` response (identical for new and already stored blocks).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PutBlockResult {
     pub hash: BlockHash,
     pub size: u64,
@@ -32,6 +35,7 @@ pub struct PutBlockResult {
 
 /// `POST /files` body: create a new file from blocks the caller possesses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreateFile {
     pub parent_id: NodeId,
     pub name: String,
@@ -48,6 +52,7 @@ pub struct CreateFile {
 
 /// `POST /files/{id}/revisions` body: replace the file content.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreateRevision {
     /// Revision the client's content is based on; must equal the current revision (else `409
     /// revision_conflict`). `None` only for a file without revision.
@@ -61,6 +66,7 @@ pub struct CreateRevision {
 
 /// Result of a commit (`POST /files`, `POST /files/{id}/revisions`, upload completion).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CommitResult {
     pub node: NodeSnapshot,
     pub revision_id: RevisionId,
@@ -68,6 +74,7 @@ pub struct CommitResult {
 
 /// One entry of a stored manifest, with its server-derived offset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ManifestBlock {
     pub hash: BlockHash,
     pub offset: u64,
@@ -77,6 +84,7 @@ pub struct ManifestBlock {
 /// `GET /files/{id}/manifest?from=<index>&limit=<n>` response: one page of the current revision's
 /// manifest. `next` is the index to request next (None = last page).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ManifestPage {
     pub revision_id: RevisionId,
     pub size: u64,

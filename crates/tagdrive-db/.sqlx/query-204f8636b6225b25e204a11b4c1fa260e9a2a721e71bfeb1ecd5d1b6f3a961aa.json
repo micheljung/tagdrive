@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "WITH RECURSIVE up(id, depth) AS (\n               SELECT ?1, 0\n               UNION ALL\n               SELECT n.parent_id, up.depth + 1 FROM nodes n JOIN up ON n.id = up.id\n               WHERE n.parent_id IS NOT NULL\n           )\n           SELECT n.id AS \"id!\", n.owner_id AS \"owner_id!\", n.parent_id, n.kind AS \"kind!\",\n                  n.name AS \"name!\", n.name_key AS \"name_key!\", n.current_revision_id,\n                  n.size AS \"size!\", n.version AS \"version!\", n.created_at AS \"created_at!\",\n                  n.updated_at AS \"updated_at!\", n.trashed_at, n.trash_root_id,\n                  n.original_parent_id\n           FROM up JOIN nodes n ON n.id = up.id\n           ORDER BY up.depth DESC",
+  "query": "WITH RECURSIVE up(id, depth) AS (\n               SELECT ?1, 0\n               UNION ALL\n               SELECT n.parent_id, up.depth + 1 FROM nodes n JOIN up ON n.id = up.id\n               WHERE n.parent_id IS NOT NULL AND up.depth < ?2\n           )\n           SELECT n.id AS \"id!\", n.owner_id AS \"owner_id!\", n.parent_id, n.kind AS \"kind!\",\n                  n.name AS \"name!\", n.name_key AS \"name_key!\", n.current_revision_id,\n                  n.size AS \"size!\", n.version AS \"version!\", n.created_at AS \"created_at!\",\n                  n.updated_at AS \"updated_at!\", n.trashed_at, n.trash_root_id,\n                  n.original_parent_id\n           FROM up JOIN nodes n ON n.id = up.id\n           ORDER BY up.depth DESC",
   "describe": {
     "columns": [
       {
@@ -159,7 +159,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       false,
@@ -178,5 +178,5 @@
       true
     ]
   },
-  "hash": "5b59710efe8d167467011298126f158e8b46aa11e350213d3865402694cfcb80"
+  "hash": "204f8636b6225b25e204a11b4c1fa260e9a2a721e71bfeb1ecd5d1b6f3a961aa"
 }

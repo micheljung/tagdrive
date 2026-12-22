@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT pending_bytes FROM users WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "pending_bytes",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "pending_bytes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "22ed6369b08f9ec6409bfab8fcb52242f8ec37e94fcd1e0a8b5477d7789a7326"
+}

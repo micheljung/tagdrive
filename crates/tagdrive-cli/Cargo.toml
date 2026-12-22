@@ -14,3 +14,30 @@ name = "tagdrive-cli"
 path = "src/main.rs"
 
 [dependencies]
+anyhow = "1.0.105"
+bytes = "1"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# HTTP: hyper + rustls with ring and native roots (no aws-lc / OpenSSL). Deliberately not reqwest: its TLS features
+# unify across the workspace and would force a global crypto provider on every reqwest client in tests and tools.
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["ring", "http1", "tls12", "native-tokio"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+libc = "0.2.192"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tagdrive-core = { workspace = true, features = ["tokio"] }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "fs", "io-util", "time"] }
+toml = "0.8"
+url = "2.5.9"
+uuid = { version = "1", features = ["v7"] }
+
+[dev-dependencies]
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "cookies"] }
+serde_json = "1.0.157"
+tagdrive-testkit = { workspace = true }
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "process"] }

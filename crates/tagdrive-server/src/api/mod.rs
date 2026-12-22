@@ -2,11 +2,14 @@
 
 pub mod admin;
 pub mod blocks;
+pub mod changes;
 pub mod files;
 pub mod health;
+pub mod labels;
 pub mod me;
 pub mod nodes;
 pub mod tokens;
+pub mod trash;
 pub mod uploads;
 
 use std::str::FromStr;
@@ -22,6 +25,7 @@ use tokio_util::io::StreamReader;
 
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
+use crate::limits::{IdleTimeout, Limits, TimedOut};
 use crate::service::{Caller, IdempotencyKey};
 use crate::state::AppState;
 
@@ -40,6 +44,7 @@ pub fn v1_router() -> Router<AppState> {
     Router::new()
         .merge(auth_routes())
         .merge(storage_routes())
+        .merge(drive_routes())
         .fallback(|| async { ApiError::not_found() })
 }
 
@@ -53,11 +58,38 @@ fn auth_routes() -> Router<AppState> {
         .route("/admin/users/{id}", patch(admin::update_user))
 }
 
-/// Nodes (M4a subset), blocks, files and upload sessions.
-fn storage_routes() -> Router<AppState> {
+/// Nodes, labels, trash and the change feed (M4b).
+fn drive_routes() -> Router<AppState> {
     Router::new()
         .route("/nodes/root", get(nodes::root))
-        .route("/nodes/{id}", get(nodes::get_node))
+        .route(
+            "/nodes/{id}",
+            get(nodes::get_node)
+                .patch(nodes::update_node)
+                .delete(nodes::delete_node),
+        )
+        .route("/nodes/{id}/children", get(nodes::children))
+        .route("/nodes/{id}/path", get(nodes::path))
+        .route("/nodes/{id}/labels", put(labels::set_node_labels))
+        .route(
+            "/nodes/{id}/labels/{label_id}",
+            post(labels::assign).delete(labels::unassign),
+        )
+        .route("/tree", get(nodes::tree))
+        .route("/folders", post(nodes::create_folder))
+        .route("/labels", get(labels::list).post(labels::create))
+        .route("/labels/view", get(labels::view))
+        .route("/labels/{id}", patch(labels::update).delete(labels::delete))
+        .route("/trash", get(trash::list).delete(trash::empty))
+        .route("/trash/{id}", delete(trash::purge))
+        .route("/trash/{id}/restore", post(trash::restore))
+        .route("/changes/cursor", get(changes::cursor))
+        .route("/changes", get(changes::list))
+}
+
+/// Blocks, files and upload sessions.
+fn storage_routes() -> Router<AppState> {
+    Router::new()
         .route("/blocks/check", post(blocks::check))
         .route(
             "/blocks/{hash}",
@@ -146,7 +178,14 @@ pub(crate) fn content_length(headers: &HeaderMap) -> ApiResult<Option<u64>> {
         .transpose()
 }
 
-/// Streams a request body as `AsyncRead` (never buffered as a whole).
-pub(crate) fn body_reader(body: Body) -> impl AsyncRead + Unpin + Send {
-    StreamReader::new(body.into_data_stream().map_err(std::io::Error::other))
+/// Streams a request body as `AsyncRead` (never buffered as a whole) that fails when no data arrives for
+/// `limits.body_idle_timeout_secs`; the returned flag tells the handler to answer 408 `body_timeout`.
+pub(crate) fn body_reader(
+    limits: &Limits,
+    body: Body,
+) -> (impl AsyncRead + Unpin + Send + use<>, TimedOut) {
+    IdleTimeout::new(
+        StreamReader::new(body.into_data_stream().map_err(std::io::Error::other)),
+        limits.body_idle_timeout(),
+    )
 }

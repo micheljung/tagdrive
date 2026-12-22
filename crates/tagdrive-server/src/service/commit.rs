@@ -7,7 +7,7 @@
 //! for `gc.grace`) → usage → lease release with pending refunds → change event. Idempotency records (CLI path) or
 //! the session status compare-and-set (upload path) are written by the callers in the same transaction.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use tagdrive_core::api::{
     ChangeKind, CommitResult, CreateFile, CreateRevision, ManifestBlock, ManifestPage, OnConflict,
@@ -20,7 +20,7 @@ use tagdrive_db::revisions::{NewBlock, Revision};
 use tagdrive_db::SqliteConnection;
 
 use super::changes::emit_node;
-use super::drive::{check_parent, resolve_name};
+use super::drive::{check_depth, check_node_cap, check_parent, resolve_name};
 use super::idempotency::{with_idempotency, IdempotencyKey, Idempotent};
 use super::quota::check_commit_quota;
 use super::storage::StorageService;
@@ -66,16 +66,20 @@ pub struct CommitInput<'a> {
     pub upload_id: Option<&'a str>,
 }
 
-/// Validates the manifest (§3.6c) and returns the stored size of every entry in order.
+/// Validates the manifest (§3.6c) and returns the server-derived total size.
+///
+/// Possession is checked first and block rows are read only for possessed hashes, in one set-based query over
+/// the distinct manifest hashes ([`tagdrive_db::blocks::possessed_sizes`]): the work for a hash the caller does
+/// not possess is identical whether or not another user stored it (no timing oracle), and a large manifest costs
+/// one query instead of two per distinct hash.
 async fn validate_blocks(
     conn: &mut SqliteConnection,
     user_id: &str,
     entries: &[ManifestEntry],
 ) -> ServiceResult<i64> {
-    let mut known: HashMap<BlockHash, Option<i64>> = HashMap::new();
-    let mut missing = Vec::new();
-    let mut mismatch = None;
     let mut total: i64 = 0;
+    let mut distinct: Vec<&[u8]> = Vec::new();
+    let mut seen = HashSet::with_capacity(entries.len());
     for e in entries {
         if e.size == 0 || e.size > MAX_SIZE {
             return Err(ServiceError::InvalidRequest(format!(
@@ -83,34 +87,29 @@ async fn validate_blocks(
             )));
         }
         total += i64::from(e.size);
-        let stored = match known.get(&e.hash) {
-            Some(s) => *s,
+        if seen.insert(e.hash) {
+            distinct.push(e.hash.as_bytes().as_slice());
+        }
+    }
+    let stored: HashMap<Vec<u8>, i64> =
+        tagdrive_db::blocks::possessed_sizes(&mut *conn, user_id, &distinct)
+            .await?
+            .into_iter()
+            .collect();
+    let mut missing = Vec::new();
+    let mut reported = HashSet::new();
+    let mut mismatch = None;
+    for e in entries {
+        match stored.get(e.hash.as_bytes().as_slice()) {
             None => {
-                let row = tagdrive_db::blocks::get(&mut *conn, e.hash.as_bytes()).await?;
-                let s = match row {
-                    Some(b)
-                        if tagdrive_db::blocks::user_possesses(
-                            &mut *conn,
-                            user_id,
-                            e.hash.as_bytes(),
-                        )
-                        .await? =>
-                    {
-                        Some(b.size)
-                    }
-                    _ => {
-                        missing.push(e.hash.to_hex());
-                        None
-                    }
-                };
-                known.insert(e.hash, s);
-                s
+                if reported.insert(e.hash) {
+                    missing.push(e.hash.to_hex());
+                }
             }
-        };
-        if let Some(s) = stored {
-            if s != i64::from(e.size) && mismatch.is_none() {
+            Some(&s) if s != i64::from(e.size) && mismatch.is_none() => {
                 mismatch = Some(e.hash.to_hex());
             }
+            Some(_) => {}
         }
     }
     if !missing.is_empty() {
@@ -141,6 +140,9 @@ pub async fn commit_in(
             let parent = check_parent(&mut *conn, user_id, *parent_id).await?;
             let (name, key) =
                 resolve_name(&mut *conn, &parent.id, name, *on_conflict, None).await?;
+            let limits = svc.drive().config();
+            check_node_cap(&mut *conn, user_id, limits.max_nodes).await?;
+            check_depth(&mut *conn, &parent.id, 0, limits.max_depth).await?;
             let node = Node {
                 id: NodeId::new().to_string(),
                 owner_id: user_id.to_owned(),
@@ -247,7 +249,7 @@ pub async fn commit_in(
         tagdrive_db::users::adjust_used(&mut *conn, user_id, new_size - old_size).await?;
     }
     let hashes: Vec<&[u8]> = {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         input
             .blocks
             .iter()

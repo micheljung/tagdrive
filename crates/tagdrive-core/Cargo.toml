@@ -19,11 +19,14 @@ serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 uuid = { version = "1", features = ["v7", "serde"] }
 tokio = { version = "1", default-features = false, features = ["io-util"], optional = true }
+utoipa = { version = "5.5", default-features = false, features = ["macros", "uuid"], optional = true }
 
 [features]
 default = []
 # Async chunker over `tokio::io::AsyncRead`.
 tokio = ["dep:tokio"]
+# `utoipa::ToSchema` for the wire DTOs (OpenAPI document of the server).
+openapi = ["dep:utoipa"]
 
 [dev-dependencies]
 proptest = "1"

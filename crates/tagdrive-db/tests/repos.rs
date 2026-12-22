@@ -433,7 +433,7 @@ async fn cycle_check_path_and_move() {
         .await
         .unwrap());
 
-    let p: Vec<_> = nodes::path(&mut tx, "c")
+    let p: Vec<_> = nodes::path(&mut tx, "c", 256)
         .await
         .unwrap()
         .into_iter()
@@ -454,7 +454,7 @@ async fn cycle_check_path_and_move() {
             .unwrap(),
         Some(2)
     );
-    let p: Vec<_> = nodes::path(&mut tx, "c")
+    let p: Vec<_> = nodes::path(&mut tx, "c", 256)
         .await
         .unwrap()
         .into_iter()
@@ -522,8 +522,10 @@ async fn conditional_pending_reservation_enforces_cap() {
         .unwrap());
     let u = users::get(&mut tx, "u1").await.unwrap().unwrap();
     assert_eq!((u.used_bytes, u.pending_bytes), (300, 700));
-    // Refunding more than reserved is an accounting bug and is rejected by the CHECK.
-    assert!(users::refund_pending(&mut tx, "u1", 701).await.is_err());
+    // Refunding more than reserved is an accounting bug: clamped at 0 (warning) instead of failing the tx.
+    users::refund_pending(&mut tx, "u1", 701).await.unwrap();
+    let u = users::get(&mut tx, "u1").await.unwrap().unwrap();
+    assert_eq!(u.pending_bytes, 0);
 }
 
 #[tokio::test]
@@ -1290,4 +1292,89 @@ async fn writer_is_serialized_with_begin_immediate() {
     drop(r);
     tx.commit().await.unwrap();
     assert_eq!(second.await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn possessed_sizes_filters_by_possession_before_reading_blocks() {
+    let t = open().await;
+    setup(&t).await;
+    let mut tx = t.db.begin_write().await.unwrap();
+    mk_user(&mut tx, "u2", 1000).await;
+    for b in 1..=3u8 {
+        blocks::insert_or_ignore(&mut tx, &h(b), i64::from(b) * 10, 1)
+            .await
+            .unwrap();
+    }
+    // u1 leases h1; u2 leases h2 (foreign); h3 has a row nobody of interest holds; h4 does not exist.
+    leases::upsert_direct(&mut tx, "l1", "u1", &h(1), 10, 100)
+        .await
+        .unwrap();
+    leases::upsert_direct(&mut tx, "l2", "u2", &h(2), 20, 100)
+        .await
+        .unwrap();
+    let (h1, h2, h3, h4) = (h(1), h(2), h(3), h(4));
+    let req: Vec<&[u8]> = vec![&h1, &h2, &h3, &h4, &h1];
+    let got = blocks::possessed_sizes(&mut tx, "u1", &req).await.unwrap();
+    assert_eq!(got, vec![(h(1), 10)]);
+    assert_eq!(
+        blocks::possessed_sizes(&mut tx, "u2", &req).await.unwrap(),
+        vec![(h(2), 20)]
+    );
+    assert!(blocks::possessed_sizes(&mut tx, "u1", &[])
+        .await
+        .unwrap()
+        .is_empty());
+
+    // The plan probes possession (lease / own-manifest indexes) over the request set and reads `blocks` only in
+    // the outer join over the possessed set — the `blocks` lookup is never driven by the raw request list.
+    let plan = blocks::possessed_sizes_plan(&mut tx).await.unwrap();
+    let joined = plan.join("\n");
+    let pos = |needle: &str| {
+        plan.iter()
+            .position(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("{needle:?} not in plan:\n{joined}"))
+    };
+    let scan_owned = pos("SCAN o");
+    let search_blocks = pos("SEARCH b USING PRIMARY KEY (hash=?)");
+    assert!(scan_owned < search_blocks, "plan:\n{joined}");
+    assert!(
+        joined.contains("block_leases") || joined.contains("sqlite_autoindex_block_leases"),
+        "possession uses the lease index:\n{joined}"
+    );
+    assert!(
+        joined.contains("revision_blocks_owner_hash"),
+        "possession uses the (owner, hash) index:\n{joined}"
+    );
+}
+
+#[tokio::test]
+async fn node_count_trigger_depth_height_and_taken_keys() {
+    let t = open().await;
+    setup(&t).await;
+    let mut tx = t.db.begin_write().await.unwrap();
+    assert_eq!(users::node_count(&mut tx, "u1").await.unwrap(), 1);
+    mk_node(&mut tx, "a", Some("r"), KIND_FOLDER, "a").await;
+    mk_node(&mut tx, "b", Some("a"), KIND_FOLDER, "b").await;
+    mk_node(&mut tx, "f", Some("b"), KIND_FILE, "f").await;
+    mk_node(&mut tx, "g", Some("r"), KIND_FILE, "x (1).txt").await;
+    assert_eq!(users::node_count(&mut tx, "u1").await.unwrap(), 5);
+    assert_eq!(nodes::depth(&mut tx, "r", 256).await.unwrap(), 0);
+    assert_eq!(nodes::depth(&mut tx, "f", 256).await.unwrap(), 3);
+    assert_eq!(nodes::depth(&mut tx, "f", 2).await.unwrap(), 2, "bounded");
+    assert_eq!(nodes::subtree_height(&mut tx, "a", 256).await.unwrap(), 2);
+    assert_eq!(nodes::subtree_height(&mut tx, "f", 256).await.unwrap(), 0);
+    assert_eq!(nodes::subtree_height(&mut tx, "r", 1).await.unwrap(), 1);
+    assert_eq!(nodes::path(&mut tx, "f", 1).await.unwrap().len(), 2);
+    assert_eq!(
+        nodes::any_children(&mut tx, "r", 10).await.unwrap().len(),
+        2
+    );
+    let taken = nodes::taken_child_keys(&mut tx, "r", r#"["x (1).txt","x (2).txt","a"]"#)
+        .await
+        .unwrap();
+    let mut taken: Vec<String> = taken.into_iter().map(|(k, _)| k).collect();
+    taken.sort();
+    assert_eq!(taken, ["a", "x (1).txt"]);
+    nodes::delete(&mut tx, "f").await.unwrap();
+    assert_eq!(users::node_count(&mut tx, "u1").await.unwrap(), 4);
 }

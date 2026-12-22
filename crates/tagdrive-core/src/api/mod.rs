@@ -13,14 +13,40 @@ pub mod nodes;
 pub mod tokens;
 pub mod uploads;
 
-pub use changes::{ChangeEvent, ChangeKind, ChangePayload, ChangesPage};
+pub use changes::{ChangeCursor, ChangeEvent, ChangeKind, ChangePayload, ChangesPage};
 pub use files::{
     CheckBlocks, CheckBlocksResult, CommitResult, CreateFile, CreateRevision, ManifestBlock,
     ManifestPage, PutBlockResult,
 };
-pub use labels::{CreateLabel, LabelSnapshot, LabelViewMode, UpdateLabel};
+pub use labels::{CreateLabel, LabelSnapshot, LabelViewMode, SetLabels, UpdateLabel};
 pub use nodes::{CreateFolder, NodeKind, NodeSnapshot, OnConflict, UpdateNode};
 pub use uploads::{CreateUpload, UploadState, UploadStatus};
+
+use serde::{Deserialize, Serialize};
+
+/// One page of a keyset-paged listing (`?cursor=<next>&limit=<n>`); `next` is an opaque cursor for
+/// the following page, `None` on the last page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Page<T> {
+    pub items: Vec<T>,
+    pub next: Option<String>,
+}
+
+/// A complete (unpaged) listing, e.g. `GET /labels`, `GET /nodes/{id}/path`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ItemList<T> {
+    pub items: Vec<T>,
+}
+
+/// Response of permanent deletions (`DELETE /trash/{id}`, `DELETE /trash`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Deleted {
+    /// Number of nodes permanently deleted.
+    pub deleted: u64,
+}
 
 /// Deserializes `Option<Option<T>>` so that an absent field is `None` (keep) and an explicit
 /// `null` is `Some(None)` (clear). Use with `#[serde(default, deserialize_with = "...")]`.

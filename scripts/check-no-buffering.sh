@@ -15,8 +15,22 @@ for f in "${files[@]}"; do
     status=1
   fi
 done
-# Handlers must take the raw body for streaming.
-grep -q 'body_reader(body)' crates/tagdrive-server/src/api/blocks.rs || { echo "check-no-buffering: blocks PUT not streamed" >&2; status=1; }
-grep -q 'body_reader(body)' crates/tagdrive-server/src/api/uploads.rs || { echo "check-no-buffering: uploads PATCH not streamed" >&2; status=1; }
+# Handlers must take the raw body and stream it through api::body_reader (StreamReader wrapped in the
+# limits::IdleTimeout adapter) into the service.
+streams() { # file, service method
+  grep -qE 'body_reader\(state\.limits\(\), body\)' "$1" && grep -qE "\.$2\(" "$1"
+}
+streams crates/tagdrive-server/src/api/blocks.rs put_block || { echo "check-no-buffering: blocks PUT not streamed" >&2; status=1; }
+streams crates/tagdrive-server/src/api/uploads.rs append_upload || { echo "check-no-buffering: uploads PATCH not streamed" >&2; status=1; }
+# body_reader itself must stream: StreamReader over the body's data stream, behind the idle timeout, never collected.
+mod=crates/tagdrive-server/src/api/mod.rs
+reader=$(awk '/^pub\(crate\) fn body_reader/,/^}/' "$mod")
+if [ -z "$reader" ] \
+  || ! grep -q 'StreamReader::new(body.into_data_stream()' <<<"$reader" \
+  || ! grep -q 'IdleTimeout::new' <<<"$reader" \
+  || grep -qE "$pattern" <<<"$reader"; then
+  echo "check-no-buffering: api::body_reader does not stream the body" >&2
+  status=1
+fi
 [ "$status" -eq 0 ] && echo "check-no-buffering: ok"
 exit "$status"

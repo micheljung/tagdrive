@@ -12,12 +12,14 @@ use reqwest::{Method, RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use tagdrive_core::api::files::MAX_CHECK_HASHES;
+use tagdrive_core::api::me::Me;
 use tagdrive_core::api::{
-    CheckBlocksResult, CommitResult, CreateUpload, ManifestBlock, ManifestPage, NodeSnapshot,
-    OnConflict, UploadState, UploadStatus,
+    ChangeCursor, ChangesPage, CheckBlocksResult, CommitResult, CreateFolder, CreateLabel,
+    CreateUpload, Deleted, ItemList, LabelSnapshot, LabelViewMode, ManifestBlock, ManifestPage,
+    NodeSnapshot, OnConflict, Page, SetLabels, UpdateLabel, UpdateNode, UploadState, UploadStatus,
 };
 use tagdrive_core::chunk::AsyncStreamChunker;
-use tagdrive_core::{BlockHash, Hasher, ManifestEntry, NodeId, RevisionId};
+use tagdrive_core::{BlockHash, Hasher, LabelId, ManifestEntry, NodeId, RevisionId};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 /// Client error: transport failure or unexpected HTTP status (with the error body).
@@ -511,6 +513,357 @@ impl DriveClient {
             return Err(error_of(resp).await);
         }
         self.wait_upload(&id, Duration::from_secs(600)).await
+    }
+}
+
+/// `?cursor=&limit=` suffix (cursors are base64url, no escaping needed).
+fn page_query(cursor: Option<&str>, limit: Option<u32>) -> String {
+    let mut q = Vec::new();
+    if let Some(c) = cursor {
+        q.push(format!("cursor={c}"));
+    }
+    if let Some(l) = limit {
+        q.push(format!("limit={l}"));
+    }
+    if q.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", q.join("&"))
+    }
+}
+
+fn join_query(path: &str, extra: &str) -> String {
+    if extra.is_empty() {
+        path.to_owned()
+    } else if path.contains('?') {
+        format!("{path}&{}", &extra[1..])
+    } else {
+        format!("{path}{extra}")
+    }
+}
+
+/// Node, label, trash and change-feed endpoints (M4b).
+impl DriveClient {
+    /// `GET /me`.
+    pub async fn me(&self) -> ClientResult<Me> {
+        json_ok(self.request(Method::GET, "/me").send().await?).await
+    }
+
+    /// Fetches every page of a paged listing at `path` (which may already carry a query).
+    async fn all_pages<T: DeserializeOwned>(&self, path: &str) -> ClientResult<Vec<T>> {
+        let mut out = Vec::new();
+        let mut cursor: Option<String> = None;
+        loop {
+            let p = join_query(path, &page_query(cursor.as_deref(), Some(1000)));
+            let page: Page<T> = json_ok(self.request(Method::GET, &p).send().await?).await?;
+            out.extend(page.items);
+            match page.next {
+                Some(n) => cursor = Some(n),
+                None => return Ok(out),
+            }
+        }
+    }
+
+    /// One page of `GET /nodes/{id}/children`.
+    pub async fn children_page(
+        &self,
+        id: NodeId,
+        cursor: Option<&str>,
+        limit: Option<u32>,
+    ) -> ClientResult<Page<NodeSnapshot>> {
+        let p = format!("/nodes/{id}/children{}", page_query(cursor, limit));
+        json_ok(self.request(Method::GET, &p).send().await?).await
+    }
+
+    /// All live children of folder `id` (ordered by name key).
+    pub async fn children(&self, id: NodeId) -> ClientResult<Vec<NodeSnapshot>> {
+        self.all_pages(&format!("/nodes/{id}/children")).await
+    }
+
+    /// `GET /nodes/{id}/path`: ancestors including the node, root first.
+    pub async fn path(&self, id: NodeId) -> ClientResult<Vec<NodeSnapshot>> {
+        let l: ItemList<NodeSnapshot> = json_ok(
+            self.request(Method::GET, &format!("/nodes/{id}/path"))
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(l.items)
+    }
+
+    /// One page of `GET /tree`.
+    pub async fn tree_page(
+        &self,
+        cursor: Option<&str>,
+        limit: Option<u32>,
+    ) -> ClientResult<Page<NodeSnapshot>> {
+        let p = format!("/tree{}", page_query(cursor, limit));
+        json_ok(self.request(Method::GET, &p).send().await?).await
+    }
+
+    /// Every node of the user (incl. root and trashed), ordered by id.
+    pub async fn tree(&self) -> ClientResult<Vec<NodeSnapshot>> {
+        self.all_pages("/tree").await
+    }
+
+    /// `POST /folders` with an optional `Idempotency-Key` (raw response).
+    pub async fn create_folder_raw(
+        &self,
+        req: &CreateFolder,
+        idempotency_key: Option<&str>,
+    ) -> ClientResult<Response> {
+        let mut rb = self.request(Method::POST, "/folders").json(req);
+        if let Some(k) = idempotency_key {
+            rb = rb.header("idempotency-key", k);
+        }
+        Ok(rb.send().await?)
+    }
+
+    /// `POST /folders` (with a fresh `Idempotency-Key`).
+    pub async fn create_folder(
+        &self,
+        parent: NodeId,
+        name: &str,
+        on_conflict: OnConflict,
+    ) -> ClientResult<NodeSnapshot> {
+        let req = CreateFolder {
+            parent_id: parent,
+            name: name.to_owned(),
+            on_conflict,
+        };
+        json_ok(self.create_folder_raw(&req, Some(&uuid_like())).await?).await
+    }
+
+    /// `PATCH /nodes/{id}` (raw response); `if_match` = expected version.
+    pub async fn update_node_raw(
+        &self,
+        id: NodeId,
+        req: &UpdateNode,
+        if_match: Option<i64>,
+    ) -> ClientResult<Response> {
+        let mut rb = self
+            .request(Method::PATCH, &format!("/nodes/{id}"))
+            .json(req);
+        if let Some(v) = if_match {
+            rb = rb.header("if-match", format!("\"{v}\""));
+        }
+        Ok(rb.send().await?)
+    }
+
+    /// `PATCH /nodes/{id}`.
+    pub async fn update_node(
+        &self,
+        id: NodeId,
+        req: &UpdateNode,
+        if_match: Option<i64>,
+    ) -> ClientResult<NodeSnapshot> {
+        json_ok(self.update_node_raw(id, req, if_match).await?).await
+    }
+
+    /// Rename `id` (rejecting name conflicts).
+    pub async fn rename(&self, id: NodeId, name: &str) -> ClientResult<NodeSnapshot> {
+        let req = UpdateNode {
+            name: Some(name.to_owned()),
+            ..UpdateNode::default()
+        };
+        self.update_node(id, &req, None).await
+    }
+
+    /// Move `id` into folder `parent` (rejecting name conflicts).
+    pub async fn move_node(&self, id: NodeId, parent: NodeId) -> ClientResult<NodeSnapshot> {
+        let req = UpdateNode {
+            parent_id: Some(parent),
+            ..UpdateNode::default()
+        };
+        self.update_node(id, &req, None).await
+    }
+
+    /// `DELETE /nodes/{id}`: move to the trash; returns the trashed node.
+    pub async fn trash_node(&self, id: NodeId) -> ClientResult<NodeSnapshot> {
+        json_ok(
+            self.request(Method::DELETE, &format!("/nodes/{id}"))
+                .send()
+                .await?,
+        )
+        .await
+    }
+
+    /// `GET /labels`.
+    pub async fn labels(&self) -> ClientResult<Vec<LabelSnapshot>> {
+        let l: ItemList<LabelSnapshot> =
+            json_ok(self.request(Method::GET, "/labels").send().await?).await?;
+        Ok(l.items)
+    }
+
+    /// `POST /labels`.
+    pub async fn create_label(
+        &self,
+        name: &str,
+        color: Option<&str>,
+    ) -> ClientResult<LabelSnapshot> {
+        let req = CreateLabel {
+            name: name.to_owned(),
+            color: color.map(str::to_owned),
+        };
+        json_ok(
+            self.request(Method::POST, "/labels")
+                .json(&req)
+                .send()
+                .await?,
+        )
+        .await
+    }
+
+    /// `PATCH /labels/{id}`.
+    pub async fn update_label(
+        &self,
+        id: LabelId,
+        req: &UpdateLabel,
+    ) -> ClientResult<LabelSnapshot> {
+        json_ok(
+            self.request(Method::PATCH, &format!("/labels/{id}"))
+                .json(req)
+                .send()
+                .await?,
+        )
+        .await
+    }
+
+    /// `DELETE /labels/{id}`.
+    pub async fn delete_label(&self, id: LabelId) -> ClientResult<()> {
+        let resp = self
+            .request(Method::DELETE, &format!("/labels/{id}"))
+            .send()
+            .await?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Err(error_of(resp).await)
+        }
+    }
+
+    /// `PUT /nodes/{id}/labels`: replace the node's label set.
+    pub async fn set_labels(&self, id: NodeId, labels: &[LabelId]) -> ClientResult<NodeSnapshot> {
+        let req = SetLabels {
+            labels: labels.to_vec(),
+        };
+        json_ok(
+            self.request(Method::PUT, &format!("/nodes/{id}/labels"))
+                .json(&req)
+                .send()
+                .await?,
+        )
+        .await
+    }
+
+    /// `POST /nodes/{id}/labels/{label_id}`.
+    pub async fn assign_label(&self, id: NodeId, label: LabelId) -> ClientResult<NodeSnapshot> {
+        json_ok(
+            self.request(Method::POST, &format!("/nodes/{id}/labels/{label}"))
+                .send()
+                .await?,
+        )
+        .await
+    }
+
+    /// `DELETE /nodes/{id}/labels/{label_id}`.
+    pub async fn unassign_label(&self, id: NodeId, label: LabelId) -> ClientResult<NodeSnapshot> {
+        json_ok(
+            self.request(Method::DELETE, &format!("/nodes/{id}/labels/{label}"))
+                .send()
+                .await?,
+        )
+        .await
+    }
+
+    /// `GET /labels/view` path for `labels` and `mode`.
+    pub fn label_view_path(labels: &[LabelId], mode: LabelViewMode) -> String {
+        let ids: Vec<String> = labels.iter().map(ToString::to_string).collect();
+        let mode = match mode {
+            LabelViewMode::All => "all",
+            LabelViewMode::Any => "any",
+        };
+        format!("/labels/view?labels={}&mode={mode}", ids.join(","))
+    }
+
+    /// All pages of `GET /labels/view` (live nodes, ordered by id).
+    pub async fn label_view(
+        &self,
+        labels: &[LabelId],
+        mode: LabelViewMode,
+    ) -> ClientResult<Vec<NodeSnapshot>> {
+        self.all_pages(&Self::label_view_path(labels, mode)).await
+    }
+
+    /// All trash roots (`GET /trash`, ordered by trash time).
+    pub async fn trash(&self) -> ClientResult<Vec<NodeSnapshot>> {
+        self.all_pages("/trash").await
+    }
+
+    /// `POST /trash/{id}/restore` with an optional `Idempotency-Key` (raw response).
+    pub async fn restore_raw(
+        &self,
+        id: NodeId,
+        idempotency_key: Option<&str>,
+    ) -> ClientResult<Response> {
+        let mut rb = self.request(Method::POST, &format!("/trash/{id}/restore"));
+        if let Some(k) = idempotency_key {
+            rb = rb.header("idempotency-key", k);
+        }
+        Ok(rb.send().await?)
+    }
+
+    /// `POST /trash/{id}/restore` (with a fresh `Idempotency-Key`); returns the restored root.
+    pub async fn restore(&self, id: NodeId) -> ClientResult<NodeSnapshot> {
+        json_ok(self.restore_raw(id, Some(&uuid_like())).await?).await
+    }
+
+    /// `DELETE /trash/{id}`: returns the number of nodes deleted.
+    pub async fn purge(&self, id: NodeId) -> ClientResult<u64> {
+        let d: Deleted = json_ok(
+            self.request(Method::DELETE, &format!("/trash/{id}"))
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(d.deleted)
+    }
+
+    /// `DELETE /trash`: returns the number of nodes deleted.
+    pub async fn empty_trash(&self) -> ClientResult<u64> {
+        let d: Deleted = json_ok(self.request(Method::DELETE, "/trash").send().await?).await?;
+        Ok(d.deleted)
+    }
+
+    /// `GET /changes/cursor`.
+    pub async fn changes_cursor(&self) -> ClientResult<String> {
+        let c: ChangeCursor =
+            json_ok(self.request(Method::GET, "/changes/cursor").send().await?).await?;
+        Ok(c.cursor)
+    }
+
+    /// `GET /changes?cursor&limit&wait` (raw response).
+    pub async fn changes_raw(
+        &self,
+        cursor: &str,
+        limit: Option<u32>,
+        wait_secs: u64,
+    ) -> ClientResult<Response> {
+        let mut p = format!("/changes?cursor={cursor}&wait={wait_secs}");
+        if let Some(l) = limit {
+            p.push_str(&format!("&limit={l}"));
+        }
+        Ok(self.request(Method::GET, &p).send().await?)
+    }
+
+    /// `GET /changes?cursor&limit&wait`.
+    pub async fn changes(
+        &self,
+        cursor: &str,
+        limit: Option<u32>,
+        wait_secs: u64,
+    ) -> ClientResult<ChangesPage> {
+        json_ok(self.changes_raw(cursor, limit, wait_secs).await?).await
     }
 }
 
