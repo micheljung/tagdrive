@@ -398,8 +398,18 @@ async fn ac06_gc_concurrent_upload_stress() {
     for t in tasks {
         t.await.unwrap();
     }
-    // Let leases/grace run out and GC settle, then everything still downloads.
-    tokio::time::sleep(Duration::from_millis(2500)).await;
+    // Let leases/grace run out and GC settle (bounded wait: slow CI runners need more than grace + interval).
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let superseded = srv
+            .count("SELECT COUNT(*) FROM revisions WHERE superseded_at IS NOT NULL")
+            .await;
+        let leases = srv.count("SELECT COUNT(*) FROM block_leases").await;
+        if (superseded == 0 && leases == 0) || std::time::Instant::now() > deadline {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     for u in [&a, &b] {
         assert_eq!(srv.usage(&u.id).await.1, srv.model_pending(&u.id).await);
     }

@@ -267,15 +267,25 @@ async fn ac23_concurrent_patch_rejected() {
         0,
         MIB as usize,
         &[7u8; 1000],
-        Duration::from_millis(1500),
+        Duration::from_millis(5000),
     );
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    expect_error(
-        patch(&a, &id, 0, &[1u8; 10]).await,
-        StatusCode::CONFLICT,
-        "upload_busy",
-    )
-    .await;
+    // Wait until the slow request holds the lock. The probe uses offset 1, which is never the durable offset
+    // here, so before the lock is taken it gets `offset_mismatch` and cannot write anything.
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        let r = patch(&a, &id, 1, &[1u8; 10]).await;
+        assert_eq!(r.status(), StatusCode::CONFLICT);
+        let body: Value = r.json().await.unwrap();
+        if body["error"] == "upload_busy" {
+            break;
+        }
+        assert_eq!(body["error"], "offset_mismatch", "{body}");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "slow PATCH never took the session lock"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     expect_error(complete(&a, &id).await, StatusCode::CONFLICT, "upload_busy").await;
     let r = a
         .api
