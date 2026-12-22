@@ -14,6 +14,14 @@ pub(crate) fn bytes(v: i64) -> u64 {
     u64::try_from(v).unwrap_or(0)
 }
 
+/// The authenticated user with quota and usage.
+#[utoipa::path(
+    get,
+    path = "/api/v1/me",
+    tag = "me",
+    security(("bearer" = []), ("session" = [])),
+    responses((status = 200, description = "The authenticated user.", body = Me)),
+)]
 pub async fn get_me(State(state): State<AppState>, auth: AuthUser) -> ApiResult<Json<Me>> {
     let mut conn = state.db().read().await.map_err(ApiError::internal)?;
     let u = users::get(&mut conn, &auth.user_id)

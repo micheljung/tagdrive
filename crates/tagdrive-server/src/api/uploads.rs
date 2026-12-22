@@ -18,6 +18,7 @@ use super::{
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::limits::read_json;
+use crate::openapi::{Binary, ErrorBody};
 use crate::state::AppState;
 
 fn offset_headers(received: u64, declared: Option<u64>) -> HeaderMap {
@@ -31,6 +32,31 @@ fn offset_headers(received: u64, declared: Option<u64>) -> HeaderMap {
 }
 
 /// `POST /uploads` (`Idempotency-Key` supported): 201 + status.
+#[utoipa::path(
+    post,
+    path = "/api/v1/uploads",
+    operation_id = "create_upload",
+    tag = "uploads",
+    security(("bearer" = []), ("session" = [], "csrf" = [])),
+    params(
+        ("Idempotency-Key" = Option<String>, Header,
+            description = "Replays the stored response for a repeated request (24 h)."),
+        ("X-TagDrive-Client-Id" = Option<String>, Header, description = "Recorded as the change event's origin."),
+    ),
+    request_body = CreateUpload,
+    responses(
+        (status = 201, description = "Session created (`receiving`).", body = UploadStatus),
+        (status = 404, description = "`not_found`: no such parent or target of the caller.", body = ErrorBody),
+        (status = 408, description = "`body_timeout`.", body = ErrorBody),
+        (status = 409, description = "`name_conflict`; `revision_conflict` (details: `current_revision_id`); \
+            `node_trashed`; `parent_trashed`; `not_a_file`; `not_a_folder`.", body = ErrorBody),
+        (status = 413, description = "`payload_too_large`: body or declared size too large.", body = ErrorBody),
+        (status = 422, description = "`invalid_request`; `invalid_name`; `idempotency_key_reused`.",
+            body = ErrorBody),
+        (status = 429, description = "`too_many_uploads`: too many open sessions.", body = ErrorBody),
+        (status = 507, description = "`quota_exceeded`; `upload_staging_limit`.", body = ErrorBody),
+    ),
+)]
 pub async fn create(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -48,6 +74,18 @@ pub async fn create(
 }
 
 /// `GET /uploads/{id}`: status and result.
+#[utoipa::path(
+    get,
+    path = "/api/v1/uploads/{id}",
+    operation_id = "upload_status",
+    tag = "uploads",
+    security(("bearer" = []), ("session" = [])),
+    params(("id" = uuid::Uuid, Path, description = "Upload session id.")),
+    responses(
+        (status = 200, description = "Session status; `result_*` are set once `committed`.", body = UploadStatus),
+        (status = 404, description = "`not_found`: no such session of the caller.", body = ErrorBody),
+    ),
+)]
 pub async fn status(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -62,6 +100,21 @@ pub async fn status(
 }
 
 /// `HEAD /uploads/{id}`: `Upload-Offset` (durable `received_bytes`) and `Upload-Length`.
+#[utoipa::path(
+    head,
+    path = "/api/v1/uploads/{id}",
+    operation_id = "upload_offset",
+    tag = "uploads",
+    security(("bearer" = []), ("session" = [])),
+    params(("id" = uuid::Uuid, Path, description = "Upload session id.")),
+    responses(
+        (status = 200, description = "Resume position.", headers(
+            ("Upload-Offset" = u64, description = "Durably received bytes; the next `PATCH` starts here."),
+            ("Upload-Length" = u64, description = "Declared size."),
+        )),
+        (status = 404, description = "No such session of the caller (no body)."),
+    ),
+)]
 pub async fn head(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -79,6 +132,33 @@ pub async fn head(
 }
 
 /// `PATCH /uploads/{id}` with `Upload-Offset`: append the streamed body; 204 + new `Upload-Offset`.
+#[utoipa::path(
+    patch,
+    path = "/api/v1/uploads/{id}",
+    operation_id = "append_upload",
+    tag = "uploads",
+    security(("bearer" = []), ("session" = [], "csrf" = [])),
+    params(
+        ("id" = uuid::Uuid, Path, description = "Upload session id."),
+        ("Upload-Offset" = u64, Header, description = "Byte offset of this body; must equal the durable offset."),
+        ("Content-Length" = Option<u64>, Header, description = "Length of this chunk."),
+    ),
+    request_body(content = Binary, content_type = "application/octet-stream",
+        description = "The next bytes of the file."),
+    responses(
+        (status = 204, description = "Appended.", headers(
+            ("Upload-Offset" = u64, description = "New durable offset."),
+        )),
+        (status = 400, description = "`upload_offset_required`; `bad_content_length`.", body = ErrorBody),
+        (status = 404, description = "`not_found`: no such session of the caller.", body = ErrorBody),
+        (status = 408, description = "`body_timeout`.", body = ErrorBody),
+        (status = 409, description = "`offset_mismatch` (details: current offset); `upload_busy`: another \
+            request is appending; `upload_not_receiving`.", body = ErrorBody),
+        (status = 413, description = "`payload_too_large`: beyond the declared size or the chunk limit.",
+            body = ErrorBody),
+        (status = 422, description = "`invalid_request`.", body = ErrorBody),
+    ),
+)]
 pub async fn append(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -105,6 +185,25 @@ pub async fn append(
 }
 
 /// `POST /uploads/{id}/complete`: 202 + status (`processing`, or the current state if already finished).
+#[utoipa::path(
+    post,
+    path = "/api/v1/uploads/{id}/complete",
+    operation_id = "complete_upload",
+    tag = "uploads",
+    security(("bearer" = []), ("session" = [], "csrf" = [])),
+    params(
+        ("id" = uuid::Uuid, Path, description = "Upload session id."),
+        ("X-TagDrive-Client-Id" = Option<String>, Header, description = "Recorded as the change event's origin."),
+    ),
+    responses(
+        (status = 202, description = "Processing started (or the final state if already finished); poll \
+            `GET /uploads/{id}`.", body = UploadStatus),
+        (status = 404, description = "`not_found`: no such session of the caller.", body = ErrorBody),
+        (status = 409, description = "`upload_incomplete` (details: received and declared size); \
+            `upload_busy`; `upload_not_receiving`; `revision_conflict`; `node_trashed`.", body = ErrorBody),
+        (status = 422, description = "`size_mismatch`.", body = ErrorBody),
+    ),
+)]
 pub async fn complete(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -119,6 +218,20 @@ pub async fn complete(
 }
 
 /// `DELETE /uploads/{id}`: abort (`processing` → 409). 204.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/uploads/{id}",
+    operation_id = "delete_upload",
+    tag = "uploads",
+    security(("bearer" = []), ("session" = [], "csrf" = [])),
+    params(("id" = uuid::Uuid, Path, description = "Upload session id.")),
+    responses(
+        (status = 204, description = "Session aborted and its staged data released."),
+        (status = 404, description = "`not_found`: no such session of the caller.", body = ErrorBody),
+        (status = 409, description = "`upload_processing`: completion is running; `upload_busy`.",
+            body = ErrorBody),
+    ),
+)]
 pub async fn delete(
     State(state): State<AppState>,
     auth: AuthUser,

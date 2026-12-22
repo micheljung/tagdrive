@@ -125,6 +125,7 @@ impl StorageService {
         let leased = async {
             self.hook(HookPoint::PutAfterPromote).await?;
             let now = self.now();
+            let started = std::time::Instant::now();
             let mut tx = self.db().begin_write().await?;
             let new_row =
                 tagdrive_db::blocks::insert_or_ignore(&mut tx, hash.as_bytes(), size, now).await?;
@@ -141,6 +142,7 @@ impl StorageService {
                 tagdrive_db::users::refund_pending(&mut tx, user_id, size).await?;
             }
             tx.commit().await?;
+            super::metrics::observe_tx("block_lease", started);
             ServiceResult::Ok(new_row)
         }
         .await;
@@ -216,6 +218,7 @@ impl StorageService {
         }
         let leased = async {
             let now = self.now();
+            let started = std::time::Instant::now();
             let mut tx = self.db().begin_write().await?;
             let new_row =
                 tagdrive_db::blocks::insert_or_ignore(&mut tx, hash.as_bytes(), size, now).await?;
@@ -230,6 +233,7 @@ impl StorageService {
             )
             .await?;
             tx.commit().await?;
+            super::metrics::observe_tx("block_lease", started);
             ServiceResult::Ok(new_row)
         }
         .await;

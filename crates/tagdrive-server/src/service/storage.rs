@@ -33,6 +33,8 @@ pub struct StorageSettings {
     pub grace_ms: i64,
     /// Upload session idle expiry.
     pub upload_ttl_ms: i64,
+    /// Finished (`committed`/`failed`/`aborted`) session rows are deleted this long after their last activity.
+    pub upload_finished_retention_ms: i64,
     pub max_active_sessions: i64,
     pub manifest_page_rows: i64,
     /// Maximum bytes of one upload `PATCH` body.
@@ -49,6 +51,9 @@ impl StorageSettings {
             lease_ttl_ms: ms(c.gc.lease_ttl_secs),
             grace_ms: ms(c.gc.grace_secs),
             upload_ttl_ms: i64::try_from(c.upload.session_ttl_hours)
+                .unwrap_or(i64::MAX / HOUR_MS)
+                .saturating_mul(HOUR_MS),
+            upload_finished_retention_ms: i64::try_from(c.upload.finished_retention_hours)
                 .unwrap_or(i64::MAX / HOUR_MS)
                 .saturating_mul(HOUR_MS),
             max_active_sessions: i64::from(c.upload.max_active_sessions),
@@ -150,10 +155,13 @@ impl StorageService {
 
     /// Waits for a server-side chunking permit.
     pub(crate) async fn ingest_permit(&self) -> OwnedSemaphorePermit {
-        Arc::clone(&self.inner.ingest_permits)
+        let started = std::time::Instant::now();
+        let permit = Arc::clone(&self.inner.ingest_permits)
             .acquire_owned()
             .await
-            .expect("ingest semaphore is never closed")
+            .expect("ingest semaphore is never closed");
+        super::metrics::observe_permit_wait("ingest", started);
+        permit
     }
 
     /// Per-session in-process lock; `None` if another request holds it (→ `upload_busy`).

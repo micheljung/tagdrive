@@ -1,0 +1,5562 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "TagDrive",
+    "description": "Self-hosted file storage with labels. All `/api/v1` endpoints except this document require a personal access token (`Authorization: Bearer tdp_…`) or a web session cookie; cookie requests that are not GET/HEAD additionally need `X-TagDrive-Request: 1` and a same-origin `Origin`. Errors are `{\"error\": <code>, \"message\": <text>, \"details\": <json|null>}`. Ids are UUID strings, timestamps unix milliseconds, sizes bytes.",
+    "contact": {
+      "name": "Michel Jung",
+      "email": "michel@micheljung.ch"
+    },
+    "license": {
+      "name": "PolyForm-Noncommercial-1.0.0",
+      "url": "https://polyformproject.org/licenses/noncommercial/1.0.0/"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/admin/users": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "All users, paged by id.",
+        "operationId": "list_users",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_after` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–500 (default 50).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of users.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: malformed query or `limit` out of range.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`session_required`: bearer tokens are not accepted; `forbidden`: admin role required; `account_disabled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}": {
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Sets a user's quota and/or disabled flag (disabling also ends the user's sessions).",
+        "operationId": "update_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUser"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: malformed JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`session_required`: bearer tokens are not accepted; `forbidden`: admin role required; `csrf`; `account_disabled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`cannot_disable_self`: admins cannot disable their own account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_quota`: `quota_bytes` is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/blocks/check": {
+      "post": {
+        "tags": [
+          "blocks"
+        ],
+        "summary": "`POST /blocks/check {hashes}` → `{missing}` (only hashes the caller does not possess).",
+        "operationId": "check_blocks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckBlocks"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The requested hashes the caller does not possess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckBlocksResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "408": {
+            "description": "`body_timeout`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: body too large or more than 10000 hashes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: malformed body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "description": "`busy`: too many large request bodies in flight; retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/blocks/{hash}": {
+      "get": {
+        "tags": [
+          "blocks"
+        ],
+        "summary": "`GET /blocks/{hash}`: owner-only (possession), streamed.",
+        "operationId": "get_block",
+        "parameters": [
+          {
+            "name": "hash",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BlockHash"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The block content.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/Binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "`not_found`: the caller does not possess this block (or malformed hash).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "blocks"
+        ],
+        "summary": "`PUT /blocks/{hash}` (`Content-Length` ≤ 4 MiB required). Always `200 {\"hash\",\"size\"}` on success.",
+        "operationId": "put_block",
+        "parameters": [
+          {
+            "name": "hash",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BlockHash"
+            }
+          },
+          {
+            "name": "Content-Length",
+            "in": "header",
+            "description": "Block size, at most 4 MiB.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The block content; its BLAKE3 hash must equal `hash`.",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "$ref": "#/components/schemas/Binary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored (identical response for new and already stored blocks).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PutBlockResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_hash`: expected 64 hex characters; `bad_content_length`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "408": {
+            "description": "`body_timeout`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "411": {
+            "description": "`length_required`: `Content-Length` missing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: larger than 4 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`hash_mismatch`: content hash or length differs; `invalid_request`: empty block.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "507": {
+            "description": "`quota_exceeded`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/changes": {
+      "get": {
+        "tags": [
+          "changes"
+        ],
+        "summary": "`GET /changes?cursor=<c>&limit=<n>&wait=<s>` → `ChangesPage`. A wait that times out returns no events and the\nunchanged cursor. Expired cursor → 410 `cursor_expired`; malformed → 400 `invalid_cursor`.",
+        "operationId": "list_changes",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Position in the feed (`GET /changes/cursor` or `cursor` of the previous page); required.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of events, 1–1000 (default 1000).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "description": "Seconds to wait for an event when none is pending (0 = return immediately; clamped to 30).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events after the cursor (empty with the unchanged cursor when a wait times out).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangesPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_cursor`: missing or malformed cursor; `invalid_query`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "410": {
+            "description": "`cursor_expired`: events were pruned; resync via `GET /tree`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/changes/cursor": {
+      "get": {
+        "tags": [
+          "changes"
+        ],
+        "summary": "`GET /changes/cursor` → `{\"cursor\": \"...\"}` positioned at the latest event.",
+        "operationId": "changes_cursor",
+        "responses": {
+          "200": {
+            "description": "A cursor positioned at the latest event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeCursor"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/files": {
+      "post": {
+        "tags": [
+          "files"
+        ],
+        "summary": "`POST /files` (`Idempotency-Key` supported): 201 + `{node, revision_id}`.",
+        "operationId": "create_file",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Replays the stored response for a repeated request (24 h).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "`on_conflict=overwrite`: new revision of the existing file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitResult"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "File created from the manifest.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such parent of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "`body_timeout`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`missing_blocks` (details: `hashes`); `name_conflict`; `revision_conflict` (details: `current_revision_id`); `parent_trashed`; `not_a_folder`; `not_a_file`; `max_depth_exceeded`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: malformed body or manifest; `invalid_name`; `manifest_size_mismatch`; `size_mismatch`; `idempotency_key_reused`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "description": "`busy`: too many large request bodies in flight; retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`quota_exceeded`; `node_limit_exceeded`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/files/{id}/content": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "`GET /files/{id}/content`: snapshot of the current revision, streamed; `ETag` = revision id.",
+        "operationId": "content",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "File id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "description": "A single `bytes=a-b`, `bytes=a-` or `bytes=-n` range; anything else serves the whole file.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "If-Range",
+            "in": "header",
+            "description": "The `ETag`; on mismatch `Range` is ignored and the current revision is served.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file.",
+            "headers": {
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`bytes`"
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`attachment` with RFC 6266/5987 file name."
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`\"<revision id>\"`"
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/Binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested range.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`attachment` with RFC 6266/5987 file name."
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`bytes a-b/size`"
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`\"<revision id>\"`"
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/Binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "`not_found`: no such file of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_a_file`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "`range_not_satisfiable`.",
+            "headers": {
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`bytes */size`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/files/{id}/manifest": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "`GET /files/{id}/manifest?from=&limit=` (≤ 10000 entries per page).",
+        "operationId": "manifest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "File id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Index of the first entry (default 0).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of entries, at most 10000 (default 1000).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the current revision's block list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManifestPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "`not_found`: no such file of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_a_file`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/files/{id}/revisions": {
+      "post": {
+        "tags": [
+          "files"
+        ],
+        "summary": "`POST /files/{id}/revisions` (`Idempotency-Key` supported): 200 + `{node, revision_id}`.",
+        "operationId": "create_revision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "File id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Replays the stored response for a repeated request (24 h).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRevision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "New current revision committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such file of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "`body_timeout`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`revision_conflict`: stale `base_revision_id` (details: `current_revision_id`); `missing_blocks` (details: `hashes`); `node_trashed`; `not_a_file`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: malformed body or manifest; `manifest_size_mismatch`; `size_mismatch`; `idempotency_key_reused`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "description": "`busy`: too many large request bodies in flight; retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`quota_exceeded`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/folders": {
+      "post": {
+        "tags": [
+          "nodes"
+        ],
+        "summary": "`POST /folders` (`Idempotency-Key` supported) → 201 `NodeSnapshot`.",
+        "operationId": "create_folder",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Replays the stored response for a repeated request (24 h).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFolder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Folder created.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`\"<version>\"`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such parent of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "`body_timeout`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`name_conflict` (`on_conflict=fail`); `parent_trashed`; `not_a_folder`; `max_depth_exceeded`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: malformed body; `invalid_name`; `idempotency_key_reused`: same key, different request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "507": {
+            "description": "`node_limit_exceeded`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/labels": {
+      "get": {
+        "tags": [
+          "labels"
+        ],
+        "summary": "`GET /labels` → `{\"items\": [LabelSnapshot]}` ordered by name key.",
+        "operationId": "list_labels",
+        "responses": {
+          "200": {
+            "description": "All the caller's labels, ordered by name key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemList_LabelSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "labels"
+        ],
+        "summary": "`POST /labels {name, color?}` → 201 `LabelSnapshot`.",
+        "operationId": "create_label",
+        "parameters": [
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLabel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Label created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "408": {
+            "description": "`body_timeout`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`name_conflict`: a label with this name exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: malformed body or color; `invalid_name`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/labels/view": {
+      "get": {
+        "tags": [
+          "labels"
+        ],
+        "summary": "`GET /labels/view?labels=<id>,<id>&mode=all|any&cursor&limit` → `Page<NodeSnapshot>` (live nodes only).\nUnknown, foreign or malformed label ids → 404; no labels → 422 `invalid_request`.",
+        "operationId": "label_view",
+        "parameters": [
+          {
+            "name": "labels",
+            "in": "query",
+            "description": "Comma-separated label ids (1–100).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "description": "`all`: nodes carrying every label; `any`: nodes carrying at least one.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Label view mode (`GET /labels/view?mode=`).",
+              "enum": [
+                "all",
+                "any"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, clamped to 1–1000 (default 200).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of live nodes matching the labels.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NodeSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: malformed query or more than 100 labels; `invalid_cursor`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "`not_found`: unknown, foreign or malformed label id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: no labels given.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/labels/{id}": {
+      "delete": {
+        "tags": [
+          "labels"
+        ],
+        "summary": "`DELETE /labels/{id}` → 204 (assignments removed, nodes untouched).",
+        "operationId": "delete_label",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Label id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Label deleted; its assignments are removed, nodes are untouched."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such label of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "labels"
+        ],
+        "summary": "`PATCH /labels/{id} {name?, color?}` → `LabelSnapshot`.",
+        "operationId": "update_label",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Label id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLabel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated label.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such label of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "`body_timeout`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`name_conflict`: a label with this name exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: malformed body or color; `invalid_name`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "summary": "The authenticated user with quota and usage.",
+        "operationId": "get_me",
+        "responses": {
+          "200": {
+            "description": "The authenticated user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/nodes/root": {
+      "get": {
+        "tags": [
+          "nodes"
+        ],
+        "summary": "The caller's root folder (created on first access).",
+        "operationId": "root_node",
+        "responses": {
+          "200": {
+            "description": "The root folder.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`\"<version>\"`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/nodes/{id}": {
+      "get": {
+        "tags": [
+          "nodes"
+        ],
+        "summary": "One node (live or trashed) owned by the caller; anything else → 404.",
+        "operationId": "get_node",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Node id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The node.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`\"<version>\"`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "`not_found`: no such node of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "nodes"
+        ],
+        "summary": "`DELETE /nodes/{id}` (optional `If-Match`): move to the trash → `NodeSnapshot` of the trashed node.",
+        "operationId": "delete_node",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Node id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "`\"<version>\"` (ETag) or `*`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The node, now in the trash (with everything under it).",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`\"<version>\"`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_if_match`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such node of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`node_trashed`: already in the trash; `root_immutable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`precondition_failed`: stale `If-Match` (details: `current_version`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "nodes"
+        ],
+        "summary": "`PATCH /nodes/{id}` (rename/move; optional `If-Match`, stale → 412 + `current_version`) → `NodeSnapshot`.",
+        "operationId": "update_node",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Node id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "`\"<version>\"` (ETag) or `*`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The renamed and/or moved node.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`\"<version>\"`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_if_match`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such node (or target parent) of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "`body_timeout`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`name_conflict`; `node_trashed`; `parent_trashed`; `not_a_folder`; `cycle`; `root_immutable`; `max_depth_exceeded`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`precondition_failed`: stale `If-Match` (details: `current_version`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: malformed body; `invalid_name`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/nodes/{id}/children": {
+      "get": {
+        "tags": [
+          "nodes"
+        ],
+        "summary": "`GET /nodes/{id}/children?cursor&limit` → `Page<NodeSnapshot>` (live children by name key).",
+        "operationId": "children",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Folder id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, clamped to 1–1000 (default 200).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of live children, ordered by name key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NodeSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`; `invalid_cursor`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "`not_found`: no such node of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_a_folder`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/nodes/{id}/labels": {
+      "put": {
+        "tags": [
+          "labels"
+        ],
+        "summary": "`PUT /nodes/{id}/labels {\"labels\": [id…]}` → `NodeSnapshot` (replaces the node's label set).",
+        "operationId": "set_node_labels",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Node id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetLabels"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The node with its new label set.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`\"<version>\"`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such node or label of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "`body_timeout`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`node_trashed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: malformed body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/nodes/{id}/labels/{label_id}": {
+      "post": {
+        "tags": [
+          "labels"
+        ],
+        "summary": "`POST /nodes/{id}/labels/{label_id}` → `NodeSnapshot`.",
+        "operationId": "assign_label",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Node id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "label_id",
+            "in": "path",
+            "description": "Label id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The node (assigning an assigned label is a no-op).",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`\"<version>\"`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such node or label of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`node_trashed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "labels"
+        ],
+        "summary": "`DELETE /nodes/{id}/labels/{label_id}` → `NodeSnapshot`.",
+        "operationId": "unassign_label",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Node id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "label_id",
+            "in": "path",
+            "description": "Label id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The node (removing an unassigned label is a no-op).",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`\"<version>\"`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such node or label of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`node_trashed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/nodes/{id}/path": {
+      "get": {
+        "tags": [
+          "nodes"
+        ],
+        "summary": "`GET /nodes/{id}/path` → `{\"items\": [root, …, node]}`.",
+        "operationId": "node_path",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Node id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ancestors from the root down to the node itself.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemList_NodeSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "`not_found`: no such node of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "tags": [
+          "meta"
+        ],
+        "summary": "`GET /api/v1/openapi.json`.",
+        "operationId": "openapi",
+        "responses": {
+          "200": {
+            "description": "This OpenAPI document.",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/tokens": {
+      "get": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "The caller's tokens (including revoked and expired ones).",
+        "operationId": "list_tokens",
+        "responses": {
+          "200": {
+            "description": "The caller's tokens.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`session_required`: bearer tokens cannot manage tokens; `account_disabled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "Creates a token; the secret is returned only in this response.",
+        "operationId": "create_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Token created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedToken"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: malformed JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`session_required`: bearer tokens cannot manage tokens; `csrf`; `account_disabled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_tokens`: at most 50 active tokens per user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_name`: name must be 1–100 printable characters; `invalid_expiry`: `expires_in_days` must be 1–365.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/tokens/{id}": {
+      "delete": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "Revokes one of the caller's tokens.",
+        "operationId": "revoke_token",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Token id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Token revoked."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`session_required`: bearer tokens cannot manage tokens; `csrf`; `account_disabled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such token of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/trash": {
+      "get": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "`GET /trash?cursor&limit` → `Page<NodeSnapshot>` of trash roots ordered by trash time.",
+        "operationId": "list_trash",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, clamped to 1–1000 (default 200).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of trash roots, ordered by trash time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NodeSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`; `invalid_cursor`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "`DELETE /trash`: empty the trash → `{\"deleted\": n}`.",
+        "operationId": "empty_trash",
+        "parameters": [
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trash emptied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deleted"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/trash/{id}": {
+      "delete": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "`DELETE /trash/{id}`: purge one trash root (with everything under it) → `{\"deleted\": n}`.",
+        "operationId": "purge_trash",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Trash root id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Permanently deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deleted"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such node of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`node_not_trashed`; `not_trash_root` (details: the trash root).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/trash/{id}/restore": {
+      "post": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "`POST /trash/{id}/restore` (`Idempotency-Key` supported) → `NodeSnapshot` of the restored root.",
+        "operationId": "restore_trash",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Trash root id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Replays the stored response for a repeated request (24 h).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The restored node (renamed on a name conflict).",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`\"<version>\"`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such node of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`node_not_trashed`; `not_trash_root` (details: the trash root); `max_depth_exceeded`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`idempotency_key_reused`: same key, different request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/tree": {
+      "get": {
+        "tags": [
+          "nodes"
+        ],
+        "summary": "`GET /tree?cursor&limit` → `Page<NodeSnapshot>` of all nodes (incl. root and trashed), by id.",
+        "operationId": "tree",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, clamped to 1–1000 (default 200).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of all the caller's nodes (root and trashed included), by id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NodeSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`; `invalid_cursor`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/uploads": {
+      "post": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "`POST /uploads` (`Idempotency-Key` supported): 201 + status.",
+        "operationId": "create_upload",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Replays the stored response for a repeated request (24 h).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Session created (`receiving`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such parent or target of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "`body_timeout`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`name_conflict`; `revision_conflict` (details: `current_revision_id`); `node_trashed`; `parent_trashed`; `not_a_file`; `not_a_folder`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: body or declared size too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`; `invalid_name`; `idempotency_key_reused`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_uploads`: too many open sessions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "507": {
+            "description": "`quota_exceeded`; `upload_staging_limit`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/uploads/{id}": {
+      "get": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "`GET /uploads/{id}`: status and result.",
+        "operationId": "upload_status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Upload session id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session status; `result_*` are set once `committed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "`not_found`: no such session of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "`DELETE /uploads/{id}`: abort (`processing` → 409). 204.",
+        "operationId": "delete_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Upload session id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Session aborted and its staged data released."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such session of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`upload_processing`: completion is running; `upload_busy`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      },
+      "head": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "`HEAD /uploads/{id}`: `Upload-Offset` (durable `received_bytes`) and `Upload-Length`.",
+        "operationId": "upload_offset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Upload session id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resume position.",
+            "headers": {
+              "Upload-Length": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Declared size."
+              },
+              "Upload-Offset": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Durably received bytes; the next `PATCH` starts here."
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such session of the caller (no body)."
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "`PATCH /uploads/{id}` with `Upload-Offset`: append the streamed body; 204 + new `Upload-Offset`.",
+        "operationId": "append_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Upload session id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Upload-Offset",
+            "in": "header",
+            "description": "Byte offset of this body; must equal the durable offset.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Content-Length",
+            "in": "header",
+            "description": "Length of this chunk.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The next bytes of the file.",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "$ref": "#/components/schemas/Binary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Appended.",
+            "headers": {
+              "Upload-Offset": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "New durable offset."
+              }
+            }
+          },
+          "400": {
+            "description": "`upload_offset_required`; `bad_content_length`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such session of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "`body_timeout`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`offset_mismatch` (details: current offset); `upload_busy`: another request is appending; `upload_not_receiving`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: beyond the declared size or the chunk limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/uploads/{id}/complete": {
+      "post": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "`POST /uploads/{id}/complete`: 202 + status (`processing`, or the current state if already finished).",
+        "operationId": "complete_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Upload session id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-TagDrive-Client-Id",
+            "in": "header",
+            "description": "Recorded as the change event's origin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Processing started (or the final state if already finished); poll `GET /uploads/{id}`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenCsrf"
+          },
+          "404": {
+            "description": "`not_found`: no such session of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`upload_incomplete` (details: received and declared size); `upload_busy`; `upload_not_receiving`; `revision_conflict`; `node_trashed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`size_mismatch`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "csrf": [],
+            "session": []
+          }
+        ]
+      }
+    },
+    "/auth/callback": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Login callback from the identity provider: creates the user on first login and a new web session.",
+        "operationId": "callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "description": "Authorization code.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Login state issued by `/auth/login`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "Error reported by the identity provider.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iss",
+            "in": "query",
+            "description": "Issuer (RFC 9207); must match when present.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Login succeeded: redirect to `return_to`; sets the session cookie.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The login's `return_to`."
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_state`: unknown or already used state; `login_expired`; `binding_missing` / `binding_mismatch`: login binding cookie missing or foreign; `invalid_request`: missing authorization code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_denied`: the identity provider returned an error; `invalid_issuer`; `token_exchange_failed`; `invalid_id_token`: id token missing or invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`account_disabled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "502": {
+            "description": "`idp_error`: the identity provider failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`idp_unavailable`: identity provider not discovered yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Starts a web login: redirects to the identity provider (authorization code + PKCE, `response_mode=query`).",
+        "operationId": "login",
+        "parameters": [
+          {
+            "name": "return_to",
+            "in": "query",
+            "description": "Relative path to return to after login (anything else falls back to `/`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Redirect to the identity provider; sets the login binding cookie.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Authorization endpoint URL."
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "description": "`idp_unavailable`: identity provider not discovered yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Ends the web session (cookie cleared).",
+        "operationId": "logout",
+        "responses": {
+          "204": {
+            "description": "Logged out: the session (if the cookie is sent) is deleted and the cookie cleared."
+          },
+          "403": {
+            "description": "`csrf`: missing `X-TagDrive-Request: 1` or foreign `Origin`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "csrf": []
+          }
+        ]
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Process is up and serving HTTP.",
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "description": "The process is up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Ready to serve traffic: data dir writable. Low free space (`storage.min_free_bytes`) is reported as a warning but\ndoes not fail readiness (downloads and deletes — which free space — must keep working).\nAlso requires OIDC discovery to have succeeded and the block directory to be writable.",
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "description": "Ready to serve traffic.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ready"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "description": "`not_ready`: identity provider not discovered yet, or the data or block directory is not writable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AdminUserPage": {
+        "type": "object",
+        "description": "`GET /admin/users?after=<id>&limit=<n>` response (keyset pagination by id).",
+        "required": [
+          "users"
+        ],
+        "properties": {
+          "next_after": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserId",
+                "description": "Pass as `after` to fetch the next page; `None` on the last page."
+              }
+            ]
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUserView"
+            }
+          }
+        }
+      },
+      "AdminUserView": {
+        "type": "object",
+        "description": "A user as seen by admins.",
+        "required": [
+          "id",
+          "is_admin",
+          "disabled",
+          "quota_bytes",
+          "used_bytes",
+          "pending_bytes",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "is_admin": {
+            "type": "boolean"
+          },
+          "last_login_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "pending_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "quota_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "used_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "Binary": {
+        "type": "string",
+        "format": "binary"
+      },
+      "BlockHash": {
+        "type": "string",
+        "description": "BLAKE3-256 of the block content, lowercase hex",
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "ChangeCursor": {
+        "type": "object",
+        "description": "`GET /changes/cursor` response: a cursor positioned at the user's latest event.",
+        "required": [
+          "cursor"
+        ],
+        "properties": {
+          "cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "ChangeEvent": {
+        "type": "object",
+        "description": "One change event. `node.*` events carry `node`, `label.*` events carry `label`; both are full\nsnapshots so clients apply them as idempotent upserts/deletes keyed by id.",
+        "required": [
+          "seq",
+          "kind",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Commit time (unix ms)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChangeKind"
+          },
+          "label": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LabelSnapshot"
+              }
+            ]
+          },
+          "node": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeSnapshot"
+              }
+            ]
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Client id (`X-TagDrive-Client-Id`) of the request that caused the change."
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Per-user, strictly increasing sequence number."
+          }
+        }
+      },
+      "ChangeKind": {
+        "type": "string",
+        "description": "Kind of a change event.",
+        "enum": [
+          "node.created",
+          "node.updated",
+          "node.revision",
+          "node.labels",
+          "node.trashed",
+          "node.restored",
+          "node.deleted",
+          "label.created",
+          "label.updated",
+          "label.deleted"
+        ]
+      },
+      "ChangesPage": {
+        "type": "object",
+        "description": "`GET /changes` response.",
+        "required": [
+          "events",
+          "cursor",
+          "has_more"
+        ],
+        "properties": {
+          "cursor": {
+            "type": "string",
+            "description": "Cursor to pass on the next call (positioned after the last returned event)."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChangeEvent"
+            }
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "More events are available immediately."
+          }
+        }
+      },
+      "CheckBlocks": {
+        "type": "object",
+        "description": "`POST /blocks/check` body.",
+        "required": [
+          "hashes"
+        ],
+        "properties": {
+          "hashes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockHash"
+            }
+          }
+        }
+      },
+      "CheckBlocksResult": {
+        "type": "object",
+        "description": "`POST /blocks/check` response: the requested hashes the caller does not possess (request order,\nduplicates removed). Says nothing about blocks held by other users.",
+        "required": [
+          "missing"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockHash"
+            }
+          }
+        }
+      },
+      "CommitResult": {
+        "type": "object",
+        "description": "Result of a commit (`POST /files`, `POST /files/{id}/revisions`, upload completion).",
+        "required": [
+          "node",
+          "revision_id"
+        ],
+        "properties": {
+          "node": {
+            "$ref": "#/components/schemas/NodeSnapshot"
+          },
+          "revision_id": {
+            "$ref": "#/components/schemas/RevisionId"
+          }
+        }
+      },
+      "CreateFile": {
+        "type": "object",
+        "description": "`POST /files` body: create a new file from blocks the caller possesses.",
+        "required": [
+          "parent_id",
+          "name",
+          "blocks"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManifestEntry"
+            },
+            "description": "Ordered manifest; offsets are derived by the server."
+          },
+          "client_mtime": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "on_conflict": {
+            "$ref": "#/components/schemas/OnConflict"
+          },
+          "parent_id": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Optional total size; must equal the sum of block sizes when sent.",
+            "minimum": 0
+          }
+        }
+      },
+      "CreateFolder": {
+        "type": "object",
+        "description": "`POST /folders` body.",
+        "required": [
+          "parent_id",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "on_conflict": {
+            "$ref": "#/components/schemas/OnConflict"
+          },
+          "parent_id": {
+            "$ref": "#/components/schemas/NodeId"
+          }
+        }
+      },
+      "CreateLabel": {
+        "type": "object",
+        "description": "`POST /labels` body.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateRevision": {
+        "type": "object",
+        "description": "`POST /files/{id}/revisions` body: replace the file content.",
+        "required": [
+          "blocks"
+        ],
+        "properties": {
+          "base_revision_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RevisionId",
+                "description": "Revision the client's content is based on; must equal the current revision (else `409\nrevision_conflict`). `None` only for a file without revision."
+              }
+            ]
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManifestEntry"
+            }
+          },
+          "client_mtime": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "CreateToken": {
+        "type": "object",
+        "description": "`POST /tokens` body.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "expires_in_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Lifetime in days (1–365); server default (90) when omitted.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable label (1–100 characters)."
+          }
+        }
+      },
+      "CreateUpload": {
+        "type": "object",
+        "description": "`POST /uploads` body. A new file needs `parent_id` + `name`; an overwrite names `target_node_id`\n(parent and name are then taken from the target) and optionally `base_revision_id` (defaults to\nthe target's current revision at session creation).",
+        "required": [
+          "size"
+        ],
+        "properties": {
+          "base_revision_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RevisionId"
+              }
+            ]
+          },
+          "client_mtime": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "on_conflict": {
+            "$ref": "#/components/schemas/OnConflict"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeId"
+              }
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Declared total size in bytes.",
+            "minimum": 0
+          },
+          "target_node_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeId"
+              }
+            ]
+          }
+        }
+      },
+      "CreatedToken": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TokenInfo"
+          },
+          {
+            "type": "object",
+            "required": [
+              "token"
+            ],
+            "properties": {
+              "token": {
+                "type": "string",
+                "description": "`tdp_…` bearer secret."
+              }
+            }
+          }
+        ],
+        "description": "`POST /tokens` response: the secret is returned exactly once."
+      },
+      "Deleted": {
+        "type": "object",
+        "description": "Response of permanent deletions (`DELETE /trash/{id}`, `DELETE /trash`).",
+        "required": [
+          "deleted"
+        ],
+        "properties": {
+          "deleted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of nodes permanently deleted.",
+            "minimum": 0
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "description": "Error body of every non-2xx JSON response.",
+        "required": [
+          "error",
+          "message",
+          "details"
+        ],
+        "properties": {
+          "details": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Code-specific data (e.g. `current_revision_id`, missing `hashes`), otherwise `null`."
+          },
+          "error": {
+            "type": "string",
+            "description": "Stable machine-readable code (`snake_case`), e.g. `not_found`, `revision_conflict`."
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable description."
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "description": "`/healthz` body.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "`ok`."
+          }
+        }
+      },
+      "ItemList_LabelSnapshot": {
+        "type": "object",
+        "description": "A complete (unpaged) listing, e.g. `GET /labels`, `GET /nodes/{id}/path`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Full state of a label as returned by label endpoints and carried by change events.",
+              "required": [
+                "id",
+                "name",
+                "created_at"
+              ],
+              "properties": {
+                "color": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Optional `#rrggbb` color."
+                },
+                "created_at": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "id": {
+                  "$ref": "#/components/schemas/LabelId"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Stored (NFC) name; unique per user by name key."
+                }
+              }
+            }
+          }
+        }
+      },
+      "ItemList_NodeSnapshot": {
+        "type": "object",
+        "description": "A complete (unpaged) listing, e.g. `GET /labels`, `GET /nodes/{id}/path`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Full state of a node as returned by node endpoints and carried by change events.\n\n`parent_id` is `None` only for the user's root folder. Trashed nodes carry `trashed_at` and\n`trash_root_id` (the node whose deletion trashed them; equal to `id` for a trash root, which\nalso carries `original_parent_id`).",
+              "required": [
+                "id",
+                "kind",
+                "name",
+                "size",
+                "version",
+                "created_at",
+                "updated_at",
+                "labels"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "current_revision_id": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RevisionId"
+                    }
+                  ]
+                },
+                "id": {
+                  "$ref": "#/components/schemas/NodeId"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/NodeKind"
+                },
+                "labels": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LabelId"
+                  },
+                  "description": "Labels attached to the node, ordered by label name key."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Stored (NFC) name; empty for the root folder."
+                },
+                "original_parent_id": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NodeId"
+                    }
+                  ]
+                },
+                "parent_id": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NodeId"
+                    }
+                  ]
+                },
+                "size": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Size of the current revision in bytes (0 for folders).",
+                  "minimum": 0
+                },
+                "trash_root_id": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NodeId"
+                    }
+                  ]
+                },
+                "trashed_at": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "updated_at": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "version": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Metadata version; incremented on every change. Sent back as `If-Match: \"<version>\"`."
+                }
+              }
+            }
+          }
+        }
+      },
+      "LabelId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "A label (tag)."
+      },
+      "LabelSnapshot": {
+        "type": "object",
+        "description": "Full state of a label as returned by label endpoints and carried by change events.",
+        "required": [
+          "id",
+          "name",
+          "created_at"
+        ],
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional `#rrggbb` color."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "$ref": "#/components/schemas/LabelId"
+          },
+          "name": {
+            "type": "string",
+            "description": "Stored (NFC) name; unique per user by name key."
+          }
+        }
+      },
+      "ManifestBlock": {
+        "type": "object",
+        "description": "One entry of a stored manifest, with its server-derived offset.",
+        "required": [
+          "hash",
+          "offset",
+          "size"
+        ],
+        "properties": {
+          "hash": {
+            "$ref": "#/components/schemas/BlockHash"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ManifestEntry": {
+        "type": "object",
+        "description": "One block of a file, in order.",
+        "required": [
+          "hash",
+          "size"
+        ],
+        "properties": {
+          "hash": {
+            "$ref": "#/components/schemas/BlockHash"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "ManifestPage": {
+        "type": "object",
+        "description": "`GET /files/{id}/manifest?from=<index>&limit=<n>` response: one page of the current revision's\nmanifest. `next` is the index to request next (None = last page).",
+        "required": [
+          "revision_id",
+          "size",
+          "block_count",
+          "blocks"
+        ],
+        "properties": {
+          "block_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManifestBlock"
+            }
+          },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "revision_id": {
+            "$ref": "#/components/schemas/RevisionId"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "description": "The authenticated user and their storage usage.",
+        "required": [
+          "id",
+          "is_admin",
+          "quota_bytes",
+          "used_bytes",
+          "pending_bytes"
+        ],
+        "properties": {
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "is_admin": {
+            "type": "boolean"
+          },
+          "pending_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes reserved by in-progress uploads.",
+            "minimum": 0
+          },
+          "quota_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "used_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Σ current-revision sizes of owned files, including trashed ones.",
+            "minimum": 0
+          }
+        }
+      },
+      "NodeId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "A file or folder."
+      },
+      "NodeKind": {
+        "type": "string",
+        "description": "Kind of a node.",
+        "enum": [
+          "folder",
+          "file"
+        ]
+      },
+      "NodeSnapshot": {
+        "type": "object",
+        "description": "Full state of a node as returned by node endpoints and carried by change events.\n\n`parent_id` is `None` only for the user's root folder. Trashed nodes carry `trashed_at` and\n`trash_root_id` (the node whose deletion trashed them; equal to `id` for a trash root, which\nalso carries `original_parent_id`).",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "size",
+          "version",
+          "created_at",
+          "updated_at",
+          "labels"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "current_revision_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RevisionId"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NodeKind"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelId"
+            },
+            "description": "Labels attached to the node, ordered by label name key."
+          },
+          "name": {
+            "type": "string",
+            "description": "Stored (NFC) name; empty for the root folder."
+          },
+          "original_parent_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeId"
+              }
+            ]
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeId"
+              }
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size of the current revision in bytes (0 for folders).",
+            "minimum": 0
+          },
+          "trash_root_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeId"
+              }
+            ]
+          },
+          "trashed_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Metadata version; incremented on every change. Sent back as `If-Match: \"<version>\"`."
+          }
+        }
+      },
+      "OnConflict": {
+        "type": "string",
+        "description": "What to do when the target name is already taken by a live sibling.",
+        "enum": [
+          "reject",
+          "rename"
+        ]
+      },
+      "Page_NodeSnapshot": {
+        "type": "object",
+        "description": "One page of a keyset-paged listing (`?cursor=<next>&limit=<n>`); `next` is an opaque cursor for\nthe following page, `None` on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Full state of a node as returned by node endpoints and carried by change events.\n\n`parent_id` is `None` only for the user's root folder. Trashed nodes carry `trashed_at` and\n`trash_root_id` (the node whose deletion trashed them; equal to `id` for a trash root, which\nalso carries `original_parent_id`).",
+              "required": [
+                "id",
+                "kind",
+                "name",
+                "size",
+                "version",
+                "created_at",
+                "updated_at",
+                "labels"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "current_revision_id": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RevisionId"
+                    }
+                  ]
+                },
+                "id": {
+                  "$ref": "#/components/schemas/NodeId"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/NodeKind"
+                },
+                "labels": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LabelId"
+                  },
+                  "description": "Labels attached to the node, ordered by label name key."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Stored (NFC) name; empty for the root folder."
+                },
+                "original_parent_id": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NodeId"
+                    }
+                  ]
+                },
+                "parent_id": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NodeId"
+                    }
+                  ]
+                },
+                "size": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Size of the current revision in bytes (0 for folders).",
+                  "minimum": 0
+                },
+                "trash_root_id": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NodeId"
+                    }
+                  ]
+                },
+                "trashed_at": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "updated_at": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "version": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Metadata version; incremented on every change. Sent back as `If-Match: \"<version>\"`."
+                }
+              }
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PutBlockResult": {
+        "type": "object",
+        "description": "`PUT /blocks/{hash}` response (identical for new and already stored blocks).",
+        "required": [
+          "hash",
+          "size"
+        ],
+        "properties": {
+          "hash": {
+            "$ref": "#/components/schemas/BlockHash"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "Ready": {
+        "type": "object",
+        "description": "`/readyz` body.",
+        "required": [
+          "status",
+          "warnings"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "`ready`."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Non-fatal conditions, e.g. `low_free_space`."
+          }
+        }
+      },
+      "RevisionId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "A file revision."
+      },
+      "SetLabels": {
+        "type": "object",
+        "description": "`PUT /nodes/{id}/labels` body: the complete new label set of the node.",
+        "required": [
+          "labels"
+        ],
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelId"
+            }
+          }
+        }
+      },
+      "TokenInfo": {
+        "type": "object",
+        "description": "A token as listed (never includes the secret).",
+        "required": [
+          "id",
+          "name",
+          "prefix",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string",
+            "description": "First characters of the secret (`tdp_xxxxxx`) for recognition."
+          },
+          "revoked_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "TokenList": {
+        "type": "object",
+        "description": "`GET /tokens` response.",
+        "required": [
+          "tokens"
+        ],
+        "properties": {
+          "tokens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TokenInfo"
+            }
+          }
+        }
+      },
+      "UpdateLabel": {
+        "type": "object",
+        "description": "`PATCH /labels/{id}` body. Absent fields are kept; `\"color\": null` clears the color.",
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "UpdateNode": {
+        "type": "object",
+        "description": "`PATCH /nodes/{id}` body: rename and/or move. Absent fields are kept.",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "on_conflict": {
+            "$ref": "#/components/schemas/OnConflict"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeId"
+              }
+            ]
+          }
+        }
+      },
+      "UpdateUser": {
+        "type": "object",
+        "description": "`PATCH /admin/users/{id}` body; absent fields are unchanged.",
+        "properties": {
+          "disabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "quota_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "UploadId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "A resumable browser upload session."
+      },
+      "UploadState": {
+        "type": "string",
+        "description": "Session state.",
+        "enum": [
+          "receiving",
+          "processing",
+          "committed",
+          "failed",
+          "aborted"
+        ]
+      },
+      "UploadStatus": {
+        "type": "object",
+        "description": "Session status (`POST /uploads`, `GET /uploads/{id}`, `POST /uploads/{id}/complete`).",
+        "required": [
+          "id",
+          "status",
+          "parent_id",
+          "name",
+          "declared_size",
+          "received_bytes",
+          "expires_at"
+        ],
+        "properties": {
+          "declared_size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Error code (`failed`/`aborted`), e.g. `quota_exceeded`, `parent_trashed`, `expired`."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "$ref": "#/components/schemas/UploadId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "received_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Durable byte count; the next `PATCH` must start here.",
+            "minimum": 0
+          },
+          "result_node_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeId",
+                "description": "Set once `committed`."
+              }
+            ]
+          },
+          "result_revision_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RevisionId"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/UploadState"
+          },
+          "target_node_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeId"
+              }
+            ]
+          }
+        }
+      },
+      "UserId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "A user account."
+      }
+    },
+    "responses": {
+      "Forbidden": {
+        "description": "`account_disabled`: the account has been disabled.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "ForbiddenCsrf": {
+        "description": "`csrf`: cookie request without `X-TagDrive-Request: 1` or with a foreign `Origin`; `account_disabled`: the account has been disabled.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Internal": {
+        "description": "`internal`: unexpected server error.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "`unauthenticated`: no credentials; `invalid_token`: invalid, expired or revoked token or session; `reauth_required`: the identity provider must be consulted again (log in).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "tdp_…",
+        "description": "Personal access token (`POST /api/v1/tokens`). Not accepted on session-only routes (tokens, admin)."
+      },
+      "csrf": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-TagDrive-Request",
+        "description": "Must be `1` on cookie-authenticated requests other than GET/HEAD/OPTIONS, together with an `Origin` equal to the server's public origin; otherwise 403 `csrf`."
+      },
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-td_session",
+        "description": "Web session cookie set by `/auth/callback` (`td_session` when the server runs with `allow_insecure_http`)."
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "auth",
+      "description": "Web login (OIDC authorization code + PKCE, BFF session cookie)."
+    },
+    {
+      "name": "health",
+      "description": "Liveness and readiness probes."
+    },
+    {
+      "name": "meta",
+      "description": "This document."
+    },
+    {
+      "name": "me",
+      "description": "The authenticated user."
+    },
+    {
+      "name": "tokens",
+      "description": "Personal access tokens (web session only)."
+    },
+    {
+      "name": "admin",
+      "description": "User administration (web session only, admin role)."
+    },
+    {
+      "name": "nodes",
+      "description": "Folders and files. Single-node responses carry `ETag: \"<version>\"`."
+    },
+    {
+      "name": "labels",
+      "description": "Labels and label views."
+    },
+    {
+      "name": "trash",
+      "description": "Trashed nodes."
+    },
+    {
+      "name": "changes",
+      "description": "Per-user change feed with long-poll."
+    },
+    {
+      "name": "blocks",
+      "description": "Content-addressed blocks (BLAKE3, ≤ 4 MiB)."
+    },
+    {
+      "name": "files",
+      "description": "File revisions (manifest commits) and downloads."
+    },
+    {
+      "name": "uploads",
+      "description": "Resumable upload sessions (server-side chunking)."
+    }
+  ]
+}

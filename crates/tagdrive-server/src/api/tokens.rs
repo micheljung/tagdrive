@@ -9,6 +9,7 @@ use tagdrive_db::tokens::{self, ApiToken};
 
 use crate::auth::{days_ms, tokens as pat, SessionUser};
 use crate::error::{ApiError, ApiResult};
+use crate::openapi::ErrorBody;
 use crate::state::AppState;
 
 const MAX_NAME_CHARS: usize = 100;
@@ -28,6 +29,19 @@ fn info(t: ApiToken) -> TokenInfo {
     }
 }
 
+/// The caller's tokens (including revoked and expired ones).
+#[utoipa::path(
+    get,
+    path = "/api/v1/tokens",
+    operation_id = "list_tokens",
+    tag = "tokens",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The caller's tokens.", body = TokenList),
+        (status = 403, description = "`session_required`: bearer tokens cannot manage tokens; \
+            `account_disabled`.", body = ErrorBody),
+    ),
+)]
 pub async fn list(
     State(state): State<AppState>,
     SessionUser(user): SessionUser,
@@ -41,6 +55,24 @@ pub async fn list(
     }))
 }
 
+/// Creates a token; the secret is returned only in this response.
+#[utoipa::path(
+    post,
+    path = "/api/v1/tokens",
+    operation_id = "create_token",
+    tag = "tokens",
+    security(("session" = [], "csrf" = [])),
+    request_body = CreateToken,
+    responses(
+        (status = 201, description = "Token created.", body = CreatedToken),
+        (status = 400, description = "`invalid_body`: malformed JSON body.", body = ErrorBody),
+        (status = 403, description = "`session_required`: bearer tokens cannot manage tokens; `csrf`; \
+            `account_disabled`.", body = ErrorBody),
+        (status = 409, description = "`too_many_tokens`: at most 50 active tokens per user.", body = ErrorBody),
+        (status = 422, description = "`invalid_name`: name must be 1–100 printable characters; \
+            `invalid_expiry`: `expires_in_days` must be 1–365.", body = ErrorBody),
+    ),
+)]
 pub async fn create(
     State(state): State<AppState>,
     SessionUser(user): SessionUser,
@@ -108,6 +140,21 @@ pub async fn create(
     ))
 }
 
+/// Revokes one of the caller's tokens.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/tokens/{id}",
+    operation_id = "revoke_token",
+    tag = "tokens",
+    security(("session" = [], "csrf" = [])),
+    params(("id" = uuid::Uuid, Path, description = "Token id.")),
+    responses(
+        (status = 204, description = "Token revoked."),
+        (status = 403, description = "`session_required`: bearer tokens cannot manage tokens; `csrf`; \
+            `account_disabled`.", body = ErrorBody),
+        (status = 404, description = "`not_found`: no such token of the caller.", body = ErrorBody),
+    ),
+)]
 pub async fn revoke(
     State(state): State<AppState>,
     SessionUser(user): SessionUser,

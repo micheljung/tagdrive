@@ -106,6 +106,7 @@ impl StorageService {
             for raw in &due {
                 let hash = hash_of(raw)?;
                 let _guard = self.locks().lock(&hash).await;
+                let started = std::time::Instant::now();
                 let mut tx = self.db().begin_write().await?;
                 let removed = tagdrive_db::gc::delete_block_if_unreferenced(&mut tx, raw).await?;
                 // No row and no reference: an orphan file (or nothing at all); safe under the hash lock, which
@@ -115,6 +116,7 @@ impl StorageService {
                     && !tagdrive_db::blocks::is_referenced(&mut tx, raw).await?;
                 tagdrive_db::gc::remove(&mut tx, raw).await?;
                 tx.commit().await?;
+                super::metrics::observe_tx("gc_sweep", started);
                 if orphan {
                     if self.blocks().has(&hash).await? {
                         self.blocks().delete(&hash).await?;
@@ -204,9 +206,12 @@ impl StorageService {
 
     /// One full GC pass: reapers, then the sweep.
     pub async fn gc_pass(&self, now: i64) -> ServiceResult<GcReport> {
+        let started = std::time::Instant::now();
         let revisions_reaped = self.reap_superseded(now).await?;
         let leases_reaped = self.reap_expired_leases(now).await?;
         let (candidates_checked, blocks_deleted) = self.sweep(now).await?;
+        metrics::histogram!(super::metrics::GC_RUN_DURATION)
+            .record(started.elapsed().as_secs_f64());
         Ok(GcReport {
             revisions_reaped,
             leases_reaped,

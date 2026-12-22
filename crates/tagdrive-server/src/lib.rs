@@ -12,6 +12,7 @@ pub mod error;
 pub mod hooks;
 pub mod limits;
 pub mod maintenance;
+pub mod openapi;
 pub mod service;
 pub mod spa;
 #[allow(dead_code)]

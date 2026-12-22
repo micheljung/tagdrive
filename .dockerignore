@@ -1,0 +1,13 @@
+# Build context: sources only (the image builds the web UI and the binaries itself).
+target
+target-*
+**/node_modules
+web/dist
+web/test-results
+web/playwright-report
+.omc
+.git
+.github
+*.db
+*.db-shm
+*.db-wal

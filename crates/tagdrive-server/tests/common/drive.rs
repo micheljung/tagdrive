@@ -100,19 +100,24 @@ impl TestServer {
         r.json().await.unwrap()
     }
 
-    /// Current value of a Prometheus counter (0 if not yet emitted). Sums all label sets.
-    pub async fn metric(&self, name: &str) -> f64 {
+    /// The Prometheus exposition text of the metrics listener.
+    pub async fn metrics_text(&self) -> String {
         let addr = self
             .metrics
             .expect("server started without metrics listener");
-        let text = plain()
+        plain()
             .get(format!("http://{addr}/metrics"))
             .send()
             .await
             .unwrap()
             .text()
             .await
-            .unwrap();
+            .unwrap()
+    }
+
+    /// Current value of a Prometheus counter (0 if not yet emitted). Sums all label sets.
+    pub async fn metric(&self, name: &str) -> f64 {
+        let text = self.metrics_text().await;
         text.lines()
             .filter(|l| {
                 l.strip_prefix(name)

@@ -1,6 +1,7 @@
 //! Periodic maintenance (every `gc.interval`): upload-session expiry, trash retention purge (via the drive
 //! service, which enqueues GC candidates and adjusts usage), GC (superseded-revision reaper → expired-lease reaper →
-//! per-hash sweep), the bounded orphan block-file scan, change-feed and idempotency-record pruning.
+//! per-hash sweep), the bounded orphan block-file scan, change-feed and idempotency-record pruning, and retention of
+//! finished upload-session rows (`upload.finished_retention_hours`).
 
 use std::time::Duration;
 
@@ -15,6 +16,8 @@ use crate::state::AppState;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct MaintenanceReport {
     pub uploads_expired: u64,
+    /// Finished upload-session rows deleted by retention.
+    pub uploads_pruned: u64,
     pub trash_nodes_purged: u64,
     pub gc: GcReport,
     /// Block files without a `blocks` row enqueued for GC by the orphan scan.
@@ -29,6 +32,7 @@ pub async fn run_once(state: &AppState) -> ServiceResult<MaintenanceReport> {
     let storage = state.storage();
     let uploads_expired = storage.expire_uploads(now).await?;
     let trash_nodes_purged = state.drive().purge_expired(now).await?;
+    let uploads_pruned = storage.prune_finished_uploads(now).await?;
     let gc = storage.gc_pass(now).await?;
     let orphans_enqueued = storage
         .scan_orphans(now, storage.settings().orphan_scan_dirs)
@@ -37,6 +41,7 @@ pub async fn run_once(state: &AppState) -> ServiceResult<MaintenanceReport> {
     let idempotency_pruned = state.drive().prune_idempotency(now).await?;
     Ok(MaintenanceReport {
         uploads_expired,
+        uploads_pruned,
         trash_nodes_purged,
         gc,
         orphans_enqueued,

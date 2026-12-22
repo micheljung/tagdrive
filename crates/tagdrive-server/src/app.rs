@@ -34,7 +34,7 @@ use crate::config::Config;
 use crate::hooks::CommitHooks;
 use crate::service::gc::RecoveryReport;
 use crate::state::AppState;
-use crate::{api, auth, maintenance, spa};
+use crate::{api, auth, maintenance, service, spa};
 
 /// Builds the full HTTP router.
 pub fn build_router(state: AppState) -> Router {
@@ -57,6 +57,7 @@ pub fn build_router_with(state: AppState, extra: Option<Router<AppState>>) -> Ro
         ))
         .with_state(state)
         .layer(axum::middleware::from_fn(spa::security_headers))
+        .layer(axum::middleware::from_fn(http_metrics))
         .layer(TraceLayer::new_for_http().make_span_with(|req: &Request| {
             // Route template only: no raw path, query string, headers or cookies in logs.
             let route = req
@@ -72,6 +73,24 @@ pub fn build_router_with(state: AppState, extra: Option<Router<AppState>>) -> Ro
         }))
         .layer(PropagateRequestIdLayer::x_request_id())
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+}
+
+/// Records `tagdrive_http_requests_total{route,status}` and `tagdrive_http_request_duration_seconds{route}` (route
+/// template only, so label cardinality is bounded; unmatched paths count as `fallback`). A no-op without a metrics
+/// listener (no recorder installed).
+async fn http_metrics(req: Request, next: axum::middleware::Next) -> axum::response::Response {
+    let route = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map_or_else(|| "fallback".to_owned(), |m| m.as_str().to_owned());
+    let started = std::time::Instant::now();
+    let resp = next.run(req).await;
+    let status = resp.status().as_u16().to_string();
+    metrics::histogram!(service::metrics::HTTP_DURATION, "route" => route.clone())
+        .record(started.elapsed().as_secs_f64());
+    metrics::counter!(service::metrics::HTTP_REQUESTS, "route" => route, "status" => status)
+        .increment(1);
+    resp
 }
 
 /// Holds `<data_dir>/LOCK` for the lifetime of the process.
@@ -166,12 +185,16 @@ pub async fn bind_listener(addr: SocketAddr) -> anyhow::Result<TcpListener> {
         .with_context(|| format!("bind {addr}"))
 }
 
-/// Optional separate Prometheus listener (`server.metrics_bind`). Installs the global metrics recorder.
+/// Optional separate Prometheus listener (`server.metrics_bind`). Installs the global metrics recorder; state gauges
+/// are refreshed from `db` on every scrape ([`service::metrics::refresh_gauges`]).
 pub async fn start_metrics_listener(
     addr: SocketAddr,
+    db: Db,
     shutdown: watch::Receiver<bool>,
 ) -> anyhow::Result<tokio::task::JoinHandle<()>> {
     let handle = PrometheusBuilder::new()
+        .set_buckets(service::metrics::DURATION_BUCKETS)
+        .context("metrics buckets")?
         .install_recorder()
         .context("install metrics recorder")?;
     let listener = TcpListener::bind(addr)
@@ -190,15 +213,20 @@ pub async fn start_metrics_listener(
         }
     });
     let router =
-        Router::new().route(
-            "/metrics",
-            get(
-                |axum::extract::State(h): axum::extract::State<PrometheusHandle>| async move {
-                    h.render()
-                },
-            ),
-        );
-    let router = router.with_state(handle);
+        Router::new()
+            .route(
+                "/metrics",
+                get(
+                    |axum::extract::State((h, db)): axum::extract::State<(
+                        PrometheusHandle,
+                        Db,
+                    )>| async move {
+                        service::metrics::refresh_gauges(&db).await;
+                        h.render()
+                    },
+                ),
+            )
+            .with_state((handle, db));
     let mut rx = shutdown;
     Ok(tokio::spawn(async move {
         let res = axum::serve(listener, router)
@@ -312,7 +340,9 @@ pub async fn serve_with(config: Config, opts: ServeOptions) -> anyhow::Result<()
 
     let listener = bind_listener(bind).await?;
     let metrics_task = match metrics_bind {
-        Some(addr) => Some(start_metrics_listener(addr, shutdown_rx.clone()).await?),
+        Some(addr) => {
+            Some(start_metrics_listener(addr, state.db().clone(), shutdown_rx.clone()).await?)
+        }
         None => None,
     };
     tracing::info!(

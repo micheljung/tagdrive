@@ -184,6 +184,8 @@ impl Default for QuotaConfig {
 pub struct UploadConfig {
     pub max_active_sessions: u32,
     pub session_ttl_hours: u64,
+    /// Finished (committed/failed/aborted) upload-session rows are deleted this long after their last activity.
+    pub finished_retention_hours: u64,
 }
 
 impl Default for UploadConfig {
@@ -191,6 +193,7 @@ impl Default for UploadConfig {
         Self {
             max_active_sessions: 8,
             session_ttl_hours: 24,
+            finished_retention_hours: 7 * 24,
         }
     }
 }
@@ -379,7 +382,7 @@ impl Config {
         if self.storage.data_dir.as_os_str().is_empty() {
             errs.push("storage.data_dir must not be empty".into());
         }
-        let positive: [(&str, u64); 21] = [
+        let positive: [(&str, u64); 22] = [
             ("auth.session_idle_hours", self.auth.session_idle_hours),
             ("auth.max_pending_logins", self.auth.max_pending_logins),
             (
@@ -394,6 +397,10 @@ impl Config {
                 self.upload.max_active_sessions.into(),
             ),
             ("upload.session_ttl_hours", self.upload.session_ttl_hours),
+            (
+                "upload.finished_retention_hours",
+                self.upload.finished_retention_hours,
+            ),
             ("gc.interval_secs", self.gc.interval_secs),
             ("gc.lease_ttl_secs", self.gc.lease_ttl_secs),
             (
@@ -533,6 +540,7 @@ mod tests {
             assert_eq!(c.auth.max_offline_days, 30);
             assert_eq!(c.upload.max_active_sessions, 8);
             assert_eq!(c.upload.session_ttl_hours, 24);
+            assert_eq!(c.upload.finished_retention_hours, 168);
             assert_eq!(c.gc.interval_secs, 600);
             assert_eq!(c.gc.grace_secs, 3600);
             assert_eq!(c.download.manifest_page_rows, 1000);

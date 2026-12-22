@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM upload_sessions WHERE id IN (\n             SELECT s.id FROM upload_sessions s\n             WHERE s.status IN ('committed', 'failed', 'aborted') AND s.last_activity_at <= ?1\n               AND NOT EXISTS (SELECT 1 FROM block_leases l WHERE l.holder = s.id)\n             LIMIT ?2\n         )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b0aafe277c9381cac2191374a009163a3fc4d5af8cd6f7eebbea78c404d7f833"
+}

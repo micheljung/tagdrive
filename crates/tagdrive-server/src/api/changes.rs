@@ -17,6 +17,7 @@ use super::user_id;
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::hooks::HookPoint;
+use crate::openapi::ErrorBody;
 use crate::state::AppState;
 
 /// Longest accepted `wait` (seconds); larger values are clamped.
@@ -24,16 +25,27 @@ pub const MAX_WAIT_SECS: u64 = 30;
 /// Default and maximum `limit`.
 const DEFAULT_LIMIT: u32 = 1000;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct ChangesQuery {
+    /// Position in the feed (`GET /changes/cursor` or `cursor` of the previous page); required.
     cursor: Option<String>,
+    /// Maximum number of events, 1–1000 (default 1000).
     limit: Option<u32>,
-    /// Seconds to wait for an event when none is pending (0 = return immediately).
+    /// Seconds to wait for an event when none is pending (0 = return immediately; clamped to 30).
     #[serde(default)]
     wait: u64,
 }
 
 /// `GET /changes/cursor` → `{"cursor": "..."}` positioned at the latest event.
+#[utoipa::path(
+    get,
+    path = "/api/v1/changes/cursor",
+    operation_id = "changes_cursor",
+    tag = "changes",
+    security(("bearer" = []), ("session" = [])),
+    responses((status = 200, description = "A cursor positioned at the latest event.", body = ChangeCursor)),
+)]
 pub async fn cursor(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -44,6 +56,22 @@ pub async fn cursor(
 
 /// `GET /changes?cursor=<c>&limit=<n>&wait=<s>` → `ChangesPage`. A wait that times out returns no events and the
 /// unchanged cursor. Expired cursor → 410 `cursor_expired`; malformed → 400 `invalid_cursor`.
+#[utoipa::path(
+    get,
+    path = "/api/v1/changes",
+    operation_id = "list_changes",
+    tag = "changes",
+    security(("bearer" = []), ("session" = [])),
+    params(ChangesQuery),
+    responses(
+        (status = 200, description = "Events after the cursor (empty with the unchanged cursor when a wait \
+            times out).", body = ChangesPage),
+        (status = 400, description = "`invalid_cursor`: missing or malformed cursor; `invalid_query`.",
+            body = ErrorBody),
+        (status = 410, description = "`cursor_expired`: events were pruned; resync via `GET /tree`.",
+            body = ErrorBody),
+    ),
+)]
 pub async fn list(
     State(state): State<AppState>,
     auth: AuthUser,

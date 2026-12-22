@@ -12,6 +12,7 @@ use tagdrive_db::users::{self, User};
 use super::me::bytes;
 use crate::auth::AdminUser;
 use crate::error::{ApiError, ApiResult};
+use crate::openapi::ErrorBody;
 use crate::state::AppState;
 
 const DEFAULT_LIMIT: i64 = 50;
@@ -32,12 +33,30 @@ fn view(u: User) -> ApiResult<AdminUserView> {
     })
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct ListQuery {
+    /// `next_after` of the previous page.
     after: Option<String>,
+    /// Page size, 1–500 (default 50).
     limit: Option<i64>,
 }
 
+/// All users, paged by id.
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/users",
+    tag = "admin",
+    security(("session" = [])),
+    params(ListQuery),
+    responses(
+        (status = 200, description = "One page of users.", body = AdminUserPage),
+        (status = 400, description = "`invalid_query`: malformed query or `limit` out of range.",
+            body = ErrorBody),
+        (status = 403, description = "`session_required`: bearer tokens are not accepted; `forbidden`: admin \
+            role required; `account_disabled`.", body = ErrorBody),
+    ),
+)]
 pub async fn list_users(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -66,6 +85,25 @@ pub async fn list_users(
     Ok(Json(AdminUserPage { users, next_after }))
 }
 
+/// Sets a user's quota and/or disabled flag (disabling also ends the user's sessions).
+#[utoipa::path(
+    patch,
+    path = "/api/v1/admin/users/{id}",
+    tag = "admin",
+    security(("session" = [], "csrf" = [])),
+    params(("id" = uuid::Uuid, Path, description = "User id.")),
+    request_body = UpdateUser,
+    responses(
+        (status = 200, description = "The updated user.", body = AdminUserView),
+        (status = 400, description = "`invalid_body`: malformed JSON body.", body = ErrorBody),
+        (status = 403, description = "`session_required`: bearer tokens are not accepted; `forbidden`: admin \
+            role required; `csrf`; `account_disabled`.", body = ErrorBody),
+        (status = 404, description = "`not_found`: no such user.", body = ErrorBody),
+        (status = 409, description = "`cannot_disable_self`: admins cannot disable their own account.",
+            body = ErrorBody),
+        (status = 422, description = "`invalid_quota`: `quota_bytes` is too large.", body = ErrorBody),
+    ),
+)]
 pub async fn update_user(
     State(state): State<AppState>,
     AdminUser(admin): AdminUser,

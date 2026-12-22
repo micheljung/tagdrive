@@ -349,6 +349,7 @@ impl StorageService {
     ) -> ServiceResult<Idempotent<CommitResult>> {
         let user_id = caller.user_id();
         let now = self.now();
+        let started = std::time::Instant::now();
         let mut tx = self.db().begin_write().await?;
         let out = with_idempotency(
             &mut tx,
@@ -362,6 +363,7 @@ impl StorageService {
         )
         .await?;
         tx.commit().await?;
+        super::metrics::observe_tx("commit", started);
         if !out.replayed {
             self.notify(&user_id);
         }

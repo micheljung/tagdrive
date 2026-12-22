@@ -294,3 +294,10 @@ pub async fn node_count(conn: &mut SqliteConnection, id: &str) -> Result<i64> {
             .unwrap_or(0),
     )
 }
+
+/// Σ `pending_bytes` of all users (metrics).
+pub async fn total_pending(conn: &mut SqliteConnection) -> Result<i64> {
+    sqlx::query_scalar!(r#"SELECT COALESCE(SUM(pending_bytes), 0) AS "v!: i64" FROM users"#)
+        .fetch_one(conn)
+        .await
+}

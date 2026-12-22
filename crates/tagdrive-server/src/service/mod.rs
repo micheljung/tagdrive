@@ -17,6 +17,7 @@ pub mod gc;
 pub mod idempotency;
 pub mod ingest;
 pub mod labels;
+pub mod metrics;
 pub mod quota;
 pub mod storage;
 pub mod trash;

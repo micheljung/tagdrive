@@ -1,7 +1,8 @@
-# TagDrive architecture (overview)
+# TagDrive architecture
 
-Draft; the detailed design and its rationale are in the v1 work plan. Normative client behaviour is in
-[protocol.md](protocol.md).
+How TagDrive v1 is built and which invariants it keeps. Normative client behaviour (block protocol, upload
+sessions, change feed, conflicts) is in [protocol.md](protocol.md); the HTTP surface in
+[openapi.json](openapi.json).
 
 ## Process and data
 
@@ -15,6 +16,17 @@ data/
   blocks/.tmp/            staged PUT bodies (cleared at startup)
   staging/<upload>.part   upload-session bodies (browser path)
 ```
+
+SQLite runs with one writer connection (`BEGIN IMMEDIATE`, so write transactions are serialized) and a pool of
+four `query_only` readers. The schema (`crates/tagdrive-db/migrations`) holds users, sessions, PATs, nodes (one
+`parent_id` each, `name_key` unique per live parent), revisions with their ordered `revision_blocks`, blocks,
+block leases, GC candidates, labels, upload sessions, change events and idempotency records. `schema_meta` pins the
+chunker and name-key versions; the server refuses to start on a mismatch.
+
+Startup order: data-dir lock → open DB + migrations → open block store (clear `blocks/.tmp`) → recovery (delete
+orphan staging files, release leases of finished sessions, recompute `pending_bytes`) → bind listeners → background
+tasks (IdP discovery with backoff, auth cleanup, re-spawned upload completions, maintenance loop). SIGTERM drains
+in-flight requests for up to `server.shutdown_timeout_secs`.
 
 ## Crates
 
@@ -43,6 +55,46 @@ data/
   revision references it and no lease holds it, re-checked under the block's hash lock. A missed enqueue leaks
   space (repaired by `fsck`) but never deletes live data.
 
+- **Maintenance loop** (`gc.interval_secs`): expire idle upload sessions, delete finished session rows after
+  `upload.finished_retention_hours`, purge trash past `trash.retention_days`, reap superseded revisions older than
+  `gc.grace_secs` and expired leases, sweep candidates, scan a bounded slice of `blocks/` for orphan files, prune
+  change events (90 d; older cursors get 410) and idempotency records (24 h).
+
+## Authentication
+
+- **Web:** backend-for-frontend. `/auth/login` stores state, nonce and PKCE verifier server-side and binds them to
+  the browser with a short-lived `__Host-td_login` cookie; `/auth/callback` exchanges the code, validates the
+  id_token (issuer, audience, nonce, expiry, algorithm, JWKS with rate-limited refresh), optionally merges
+  userinfo (same `sub`), provisions the user on first login keyed by `(issuer, sub)` and issues a fresh
+  `__Host-td_session` cookie (HttpOnly, SameSite=Lax; idle/absolute lifetime, admins capped at 12 h).
+  State-changing requests with a session need `X-TagDrive-Request: 1` and a same-origin `Origin` (CSRF).
+- **API clients:** personal access tokens (`tdp_…`, stored hashed) created through a web session. Bearer tokens
+  cannot create tokens or reach admin routes. Sessions and tokens stop working when the user's last web login is
+  older than `auth.max_offline_days`.
+- **Authorization:** every resource is owned by one user; foreign resources are indistinguishable from missing ones
+  (404). The OIDC HTTP client and the CLI use hyper + rustls (ring, native roots), never plain HTTP outside the
+  explicit development mode.
+
+## Packaging and operations
+
+- `Dockerfile`: `web` (Node 22, `npm ci && npm run build`) → `build` (Rust on Alpine, static musl binaries,
+  `TAGDRIVE_REQUIRE_WEB=1` so the image never ships the placeholder UI) → `runtime` (distroless/static, only
+  `tagdrive`, UID 10001, `VOLUME /data`, port 8080); `mock-idp` carries the test IdP and `tagdrive-cli`.
+- Allocator: glibc builds use the system allocator; musl builds use mimalloc (`#[global_allocator]` under
+  `cfg(target_env = "musl")`), because musl's allocator is slow and fragments under the multi-threaded runtime.
+- The `test-hooks` feature (fault injection, adjustable clock, `/__test/*` routes) is enabled only by
+  `tagdrive-testkit`'s `tagdrive-test-server`. Building `tagdrive-server` in the same cargo invocation as the
+  testkit unifies the feature into the release binary, so release, RSS and Docker builds always run
+  `cargo build -p tagdrive-server --bin tagdrive` on its own; CI checks the feature tree and greps the release
+  binary for `/__test/maintenance`.
+- Observability: `tracing` to stderr (pretty or JSON; request spans carry method, route template and request id
+  only). Prometheus metrics on a separate listener; state gauges (active upload sessions, leases, pending bytes,
+  GC candidates, RSS) are computed per scrape.
+- Gates: `cargo xtask rss idle` (AC4) runs on every PR for the glibc release binary and the musl binary from the
+  image; `cargo xtask rss transfer-2g` (AC5) runs on `main`, nightly and labelled PRs; `scripts/docker-smoke.sh`
+  (AC28) exercises the images end to end; `scripts/ac-coverage.sh` keeps every acceptance criterion mapped to an
+  existing test.
+
 ## Invariants
 
 - Metadata changes are atomic and durable before they are acknowledged; a revision exists only after its
@@ -52,3 +104,6 @@ data/
 - Bounded memory: every byte path streams with fixed buffers; the largest in-memory unit is one block (≤ 4 MiB),
   bounded by permits. Targets: idle RSS < 30 MB, < 100 MB while transferring a 2 GiB file.
 - Lock order: at most one hash-stripe lock, always acquired before the writer connection.
+- Quota: `used_bytes` (current revisions, trash included) changes only in commit/purge transactions;
+  `pending_bytes` (leased but uncommitted PUTs, upload reservations) is capped in-transaction and recomputed from
+  the model at startup.

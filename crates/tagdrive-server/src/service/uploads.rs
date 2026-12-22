@@ -511,6 +511,7 @@ impl StorageService {
         origin: Option<&str>,
     ) -> ServiceResult<()> {
         let now = self.now();
+        let started = std::time::Instant::now();
         let mut tx = self.db().begin_write().await?;
         match tagdrive_db::uploads::get(&mut tx, &s.id).await? {
             Some(cur) if cur.status == status::PROCESSING => {}
@@ -550,6 +551,7 @@ impl StorageService {
         }
         tagdrive_db::users::refund_pending(&mut tx, &s.user_id, s.reserved_bytes).await?;
         tx.commit().await?;
+        super::metrics::observe_tx("upload_commit", started);
         metrics::counter!(METRIC_COMMITS, "result" => "ok").increment(1);
         self.notify(&s.user_id);
         Ok(())
@@ -629,4 +631,25 @@ impl StorageService {
         self.prune_upload_locks();
         Ok(n)
     }
+
+    /// Maintenance: delete finished session rows (`committed`/`failed`/`aborted`) idle for longer than
+    /// `upload.finished_retention_hours` that hold no leases. Their status is then no longer pollable (404).
+    /// Returns how many rows were deleted.
+    pub async fn prune_finished_uploads(&self, now: i64) -> ServiceResult<u64> {
+        let cutoff = now.saturating_sub(self.settings().upload_finished_retention_ms);
+        let mut total = 0;
+        loop {
+            let mut tx = self.db().begin_write().await?;
+            let n =
+                tagdrive_db::uploads::delete_finished_before(&mut tx, cutoff, PRUNE_BATCH).await?;
+            tx.commit().await?;
+            total += n;
+            if n < PRUNE_BATCH as u64 {
+                return Ok(total);
+            }
+        }
+    }
 }
+
+/// Rows deleted per transaction by [`StorageService::prune_finished_uploads`].
+const PRUNE_BATCH: i64 = 500;

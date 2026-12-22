@@ -231,3 +231,35 @@ pub async fn delete(conn: &mut SqliteConnection, id: &str) -> Result<bool> {
         .await?;
     Ok(r.rows_affected() == 1)
 }
+
+/// Retention of finished sessions: deletes up to `limit` `committed`/`failed`/`aborted` sessions whose last activity
+/// is at or before `cutoff` and that hold no block leases. Returns the number of deleted rows.
+pub async fn delete_finished_before(
+    conn: &mut SqliteConnection,
+    cutoff: i64,
+    limit: i64,
+) -> Result<u64> {
+    let r = sqlx::query!(
+        "DELETE FROM upload_sessions WHERE id IN (
+             SELECT s.id FROM upload_sessions s
+             WHERE s.status IN ('committed', 'failed', 'aborted') AND s.last_activity_at <= ?1
+               AND NOT EXISTS (SELECT 1 FROM block_leases l WHERE l.holder = s.id)
+             LIMIT ?2
+         )",
+        cutoff,
+        limit
+    )
+    .execute(conn)
+    .await?;
+    Ok(r.rows_affected())
+}
+
+/// Number of `receiving`/`processing` sessions of all users (metrics).
+pub async fn count_all_active(conn: &mut SqliteConnection) -> Result<i64> {
+    sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "v!: i64" FROM upload_sessions
+           WHERE status IN ('receiving', 'processing')"#
+    )
+    .fetch_one(conn)
+    .await
+}

@@ -16,6 +16,7 @@ use super::{body_reader, content_length};
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::limits::read_json;
+use crate::openapi::{Binary, ErrorBody};
 use crate::state::AppState;
 
 /// Streaming buffer for block downloads.
@@ -27,6 +28,24 @@ fn parse_hash(s: &str) -> ApiResult<BlockHash> {
 }
 
 /// `POST /blocks/check {hashes}` → `{missing}` (only hashes the caller does not possess).
+#[utoipa::path(
+    post,
+    path = "/api/v1/blocks/check",
+    operation_id = "check_blocks",
+    tag = "blocks",
+    security(("bearer" = []), ("session" = [], "csrf" = [])),
+    request_body = CheckBlocks,
+    responses(
+        (status = 200, description = "The requested hashes the caller does not possess.",
+            body = CheckBlocksResult),
+        (status = 408, description = "`body_timeout`.", body = ErrorBody),
+        (status = 413, description = "`payload_too_large`: body too large or more than 10000 hashes.",
+            body = ErrorBody),
+        (status = 422, description = "`invalid_request`: malformed body.", body = ErrorBody),
+        (status = 503, description = "`busy`: too many large request bodies in flight; retry later.",
+            body = ErrorBody),
+    ),
+)]
 pub async fn check(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -47,6 +66,30 @@ pub async fn check(
 }
 
 /// `PUT /blocks/{hash}` (`Content-Length` ≤ 4 MiB required). Always `200 {"hash","size"}` on success.
+#[utoipa::path(
+    put,
+    path = "/api/v1/blocks/{hash}",
+    tag = "blocks",
+    security(("bearer" = []), ("session" = [], "csrf" = [])),
+    params(
+        ("hash" = BlockHash, Path),
+        ("Content-Length" = u64, Header, description = "Block size, at most 4 MiB."),
+    ),
+    request_body(content = Binary, content_type = "application/octet-stream",
+        description = "The block content; its BLAKE3 hash must equal `hash`."),
+    responses(
+        (status = 200, description = "Stored (identical response for new and already stored blocks).",
+            body = PutBlockResult),
+        (status = 400, description = "`invalid_hash`: expected 64 hex characters; `bad_content_length`.",
+            body = ErrorBody),
+        (status = 408, description = "`body_timeout`.", body = ErrorBody),
+        (status = 411, description = "`length_required`: `Content-Length` missing.", body = ErrorBody),
+        (status = 413, description = "`payload_too_large`: larger than 4 MiB.", body = ErrorBody),
+        (status = 422, description = "`hash_mismatch`: content hash or length differs; `invalid_request`: empty \
+            block.", body = ErrorBody),
+        (status = 507, description = "`quota_exceeded`.", body = ErrorBody),
+    ),
+)]
 pub async fn put_block(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -66,6 +109,18 @@ pub async fn put_block(
 }
 
 /// `GET /blocks/{hash}`: owner-only (possession), streamed.
+#[utoipa::path(
+    get,
+    path = "/api/v1/blocks/{hash}",
+    tag = "blocks",
+    security(("bearer" = []), ("session" = [])),
+    params(("hash" = BlockHash, Path)),
+    responses(
+        (status = 200, description = "The block content.", body = Binary, content_type = "application/octet-stream"),
+        (status = 404, description = "`not_found`: the caller does not possess this block (or malformed hash).",
+            body = ErrorBody),
+    ),
+)]
 pub async fn get_block(
     State(state): State<AppState>,
     auth: AuthUser,

@@ -45,6 +45,7 @@ pub fn v1_router() -> Router<AppState> {
         .merge(auth_routes())
         .merge(storage_routes())
         .merge(drive_routes())
+        .route("/openapi.json", get(crate::openapi::serve))
         .fallback(|| async { ApiError::not_found() })
 }
 

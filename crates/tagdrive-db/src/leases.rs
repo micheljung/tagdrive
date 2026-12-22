@@ -217,3 +217,10 @@ pub async fn upload_holders(conn: &mut SqliteConnection) -> Result<Vec<String>> 
     .fetch_all(conn)
     .await
 }
+
+/// Number of block leases of all users (metrics).
+pub async fn count_all(conn: &mut SqliteConnection) -> Result<i64> {
+    sqlx::query_scalar!(r#"SELECT COUNT(*) AS "v!: i64" FROM block_leases"#)
+        .fetch_one(conn)
+        .await
+}

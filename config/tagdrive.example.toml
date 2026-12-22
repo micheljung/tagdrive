@@ -1,0 +1,116 @@
+# TagDrive server configuration — every key with its default value.
+#
+# Pass the file with `tagdrive serve --config /path/to/tagdrive.toml` (or TAGDRIVE_CONFIG=/path). Every key can be
+# overridden by an environment variable TAGDRIVE_<SECTION>__<KEY> (double underscore), e.g.
+#   TAGDRIVE_SERVER__PUBLIC_URL=https://drive.example.org
+#   TAGDRIVE_OIDC__CLIENT_SECRET=...            (keep secrets out of the file)
+#   TAGDRIVE_OIDC__SCOPES='[openid, email, profile, groups]'
+# Unknown keys are rejected at startup. Only the four keys marked REQUIRED have no usable default.
+# The Docker image sets TAGDRIVE_SERVER__BIND=0.0.0.0:8080 and TAGDRIVE_STORAGE__DATA_DIR=/data.
+
+[server]
+# Listen address of the HTTP server (UI, API, OIDC callback).
+bind = "127.0.0.1:8080"
+# REQUIRED. Externally visible base URL (what the browser sees, behind any reverse proxy). Its scheme decides cookie
+# security: https → `Secure` + `__Host-` cookies. The OIDC redirect URI is <public_url>/auth/callback.
+public_url = "https://drive.example.org"
+# Development only: accept an http:// public_url (cookies lose `Secure`/`__Host-`; an http:// issuer is allowed too).
+allow_insecure_http = false
+# Separate Prometheus listener serving /metrics; disabled when unset. Never expose it publicly.
+# metrics_bind = "127.0.0.1:9090"
+# Graceful shutdown deadline for in-flight requests (seconds).
+shutdown_timeout_secs = 30
+
+[storage]
+# Data directory: blocks/, staging/, tagdrive.db (SQLite, WAL) and the LOCK file.
+data_dir = "data"
+# /readyz reports not ready when the data volume has less free space than this (bytes; 256 MiB).
+min_free_bytes = 268435456
+
+[oidc]
+# REQUIRED. Issuer URL (discovery at <issuer>/.well-known/openid-configuration). Must be https:// unless
+# server.allow_insecure_http is set and public_url is http://.
+# Keycloak:  https://idp.example.org/realms/<realm>
+# Authentik: https://idp.example.org/application/o/<application-slug>/
+issuer = "https://idp.example.org/realms/tagdrive"
+# REQUIRED. Confidential client (authorization code flow + PKCE S256).
+client_id = "tagdrive"
+# REQUIRED. Prefer TAGDRIVE_OIDC__CLIENT_SECRET over writing it here.
+client_secret = "change-me"
+scopes = ["openid", "email", "profile"]
+# Claim checked for admin membership at every login (string or array of strings), and the value that grants admin.
+admin_claim = "groups"
+admin_value = "tagdrive-admins"
+# Fetch userinfo after the token exchange and merge its claims (its `sub` must match the id_token).
+use_userinfo = true
+# Accept discovery documents whose token/userinfo/JWKS endpoints live on another host than the issuer.
+allow_cross_origin_endpoints = false
+
+[auth]
+# Web sessions: idle and absolute lifetime (hours); admins are capped at admin_session_hours.
+session_idle_hours = 168
+session_absolute_hours = 720
+admin_session_hours = 12
+# Default lifetime of personal access tokens (days).
+pat_default_days = 90
+# Sessions and tokens are rejected when the user's last web login is older than this (forces IdP re-login).
+max_offline_days = 30
+# Minimum interval between JWKS refreshes triggered by an unknown key id (seconds).
+jwks_refresh_min_secs = 60
+# Maximum number of started-but-unfinished logins; more get 503 `login_busy`.
+max_pending_logins = 10000
+
+[quota]
+# Storage quota assigned at first login (bytes; 10 GiB). Changing it does not affect existing users.
+default_bytes = 10737418240
+# Maximum number of nodes (files and folders, trash included) per user.
+max_nodes = 1000000
+
+[upload]
+# Browser upload sessions: concurrent active sessions per user and idle expiry (hours).
+max_active_sessions = 8
+session_ttl_hours = 24
+# Finished (committed/failed/aborted) session rows are deleted this long after their last activity (hours).
+finished_retention_hours = 168
+
+[gc]
+# Maintenance/GC loop period (seconds); interval_ms overrides it with millisecond resolution (tests).
+interval_secs = 600
+# interval_ms = 50
+# Unreferenced blocks and superseded revisions are kept at least this long (seconds).
+grace_secs = 3600
+# Lifetime of a block lease granted by a direct PUT before the commit (seconds).
+lease_ttl_secs = 21600
+# Block prefix directories scanned per pass for orphan block files (65 536 in total; 0 disables).
+orphan_scan_dirs = 512
+
+[download]
+# Manifest rows loaded per page while streaming a download.
+manifest_page_rows = 1000
+
+[trash]
+# Trashed items are purged permanently after this many days.
+retention_days = 30
+
+[limits]
+# Concurrent server-side chunking tasks (upload-session completion; ≤ 4 MiB buffer each).
+ingest_permits = 2
+# Concurrent large JSON bodies (commit/check) and their size caps (bytes).
+json_body_permits = 2
+commit_body_max_bytes = 8388608
+check_body_max_bytes = 1048576
+# Maximum size of one upload-session PATCH body (bytes).
+upload_patch_max_bytes = 8388608
+# A JSON body must arrive within this time; streaming bodies fail after this much inactivity (seconds).
+body_read_timeout_secs = 30
+body_idle_timeout_secs = 60
+# Maximum wait for a JSON-body permit before 503 `busy` (seconds).
+json_permit_wait_secs = 30
+# Maximum folder nesting depth (the root is depth 0).
+max_depth = 256
+
+[log]
+# "pretty" or "json" (stderr).
+format = "pretty"
+# tracing env-filter directive; RUST_LOG overrides it.
+filter = "info"

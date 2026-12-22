@@ -10,6 +10,12 @@ use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
 /// Process is up and serving HTTP.
+#[utoipa::path(
+    get,
+    path = "/healthz",
+    tag = "health",
+    responses((status = 200, description = "The process is up.", body = crate::openapi::Health)),
+)]
 pub async fn healthz() -> Json<Value> {
     Json(json!({"status": "ok"}))
 }
@@ -17,6 +23,16 @@ pub async fn healthz() -> Json<Value> {
 /// Ready to serve traffic: data dir writable. Low free space (`storage.min_free_bytes`) is reported as a warning but
 /// does not fail readiness (downloads and deletes — which free space — must keep working).
 /// Also requires OIDC discovery to have succeeded and the block directory to be writable.
+#[utoipa::path(
+    get,
+    path = "/readyz",
+    tag = "health",
+    responses(
+        (status = 200, description = "Ready to serve traffic.", body = crate::openapi::Ready),
+        (status = 503, description = "`not_ready`: identity provider not discovered yet, or the data or block \
+            directory is not writable.", body = crate::openapi::ErrorBody),
+    ),
+)]
 pub async fn readyz(State(state): State<AppState>) -> ApiResult<Json<Value>> {
     let data_dir = state.config().storage.data_dir.clone();
     let min_free = state.config().storage.min_free_bytes;

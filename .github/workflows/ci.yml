@@ -32,6 +32,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: scripts/check-license.sh
       - run: scripts/check-no-buffering.sh
+      - run: scripts/ac-coverage.sh
+      - name: OpenAPI document up to date
+        run: cargo xtask openapi --check
       - name: test-hooks absent from the release feature graph
         run: |
           # The `test-hooks` feature is enabled only by tagdrive-testkit's test server (a dev-dependency of
@@ -58,6 +61,15 @@ jobs:
           sqlx database create
           sqlx migrate run --source migrations
           cargo sqlx prepare --check -- --all-targets
+
+  # Third-party licenses, banned/duplicate crates, sources and RustSec advisories (deny.toml).
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses bans sources advisories
 
   test:
     runs-on: ubuntu-latest
@@ -133,10 +145,9 @@ jobs:
           path: web/playwright-report
           retention-days: 7
 
-  # AC4 idle memory (non-blocking until M7): release binary + mock IdP, one login, idle, VmRSS < 30 MB.
+  # AC4 idle memory, glibc release binary: release binary + mock IdP, one login, idle, VmRSS < 30 MB. Blocking.
   rss:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -151,12 +162,71 @@ jobs:
             exit 1
           fi
 
-  # AC5 transfer memory (non-blocking until M7): 2 GiB through the block protocol and an upload session, full and
-  # range download, VmHWM < 100 MB. Runs on main and on PRs labelled `heavy-ci` (nightly runs it too).
+  # AC28: build the `runtime` and `mock-idp` images, run the smoke test (login, PAT, CLI round-trip) and hand the
+  # static musl binaries from the images to `rss-musl`.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build mock-idp image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: mock-idp
+          tags: tagdrive-mock-idp:smoke
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build runtime image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          tags: tagdrive:smoke
+          load: true
+          cache-from: type=gha
+      - run: scripts/docker-smoke.sh
+        env:
+          SMOKE_SKIP_BUILD: "1"
+      - name: Extract musl binaries
+        run: |
+          mkdir -p musl
+          srv=$(docker create tagdrive:smoke)
+          idp=$(docker create tagdrive-mock-idp:smoke)
+          docker cp "$srv:/usr/local/bin/tagdrive" musl/tagdrive
+          docker cp "$idp:/usr/local/bin/tagdrive-mock-idp" musl/tagdrive-mock-idp
+          docker rm "$srv" "$idp"
+          file musl/tagdrive musl/tagdrive-mock-idp
+          ls -l musl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: musl-binaries
+          path: musl
+          retention-days: 3
+
+  # AC4 idle memory, musl binary from the Docker image (mimalloc). Blocking.
+  rss-musl:
+    needs: docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: musl-binaries
+          path: musl
+      - run: chmod +x musl/*
+      - run: cargo xtask rss idle --binary musl/tagdrive --mock-idp musl/tagdrive-mock-idp
+
+  # AC5 transfer memory: 2 GiB through the block protocol and an upload session, full and range download,
+  # VmHWM < 100 MB. Blocking on main; on PRs only when labelled `heavy-ci` (nightly runs it too).
   rss-heavy:
     if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'heavy-ci')
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

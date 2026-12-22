@@ -14,6 +14,7 @@ use super::{caller, idempotency_key, path_id, user_id};
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::limits::read_json;
+use crate::openapi::{Binary, ErrorBody};
 use crate::service::Idempotent;
 use crate::state::AppState;
 
@@ -23,6 +24,34 @@ fn commit_response(out: Idempotent<CommitResult>) -> Response {
 }
 
 /// `POST /files` (`Idempotency-Key` supported): 201 + `{node, revision_id}`.
+#[utoipa::path(
+    post,
+    path = "/api/v1/files",
+    tag = "files",
+    security(("bearer" = []), ("session" = [], "csrf" = [])),
+    params(
+        ("Idempotency-Key" = Option<String>, Header,
+            description = "Replays the stored response for a repeated request (24 h)."),
+        ("X-TagDrive-Client-Id" = Option<String>, Header, description = "Recorded as the change event's origin."),
+    ),
+    request_body = CreateFile,
+    responses(
+        (status = 200, description = "`on_conflict=overwrite`: new revision of the existing file.",
+            body = CommitResult),
+        (status = 201, description = "File created from the manifest.", body = CommitResult),
+        (status = 404, description = "`not_found`: no such parent of the caller.", body = ErrorBody),
+        (status = 408, description = "`body_timeout`.", body = ErrorBody),
+        (status = 409, description = "`missing_blocks` (details: `hashes`); `name_conflict`; \
+            `revision_conflict` (details: `current_revision_id`); `parent_trashed`; `not_a_folder`; \
+            `not_a_file`; `max_depth_exceeded`.", body = ErrorBody),
+        (status = 413, description = "`payload_too_large`.", body = ErrorBody),
+        (status = 422, description = "`invalid_request`: malformed body or manifest; `invalid_name`; \
+            `manifest_size_mismatch`; `size_mismatch`; `idempotency_key_reused`.", body = ErrorBody),
+        (status = 503, description = "`busy`: too many large request bodies in flight; retry later.",
+            body = ErrorBody),
+        (status = 507, description = "`quota_exceeded`; `node_limit_exceeded`.", body = ErrorBody),
+    ),
+)]
 pub async fn create_file(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -40,6 +69,33 @@ pub async fn create_file(
 }
 
 /// `POST /files/{id}/revisions` (`Idempotency-Key` supported): 200 + `{node, revision_id}`.
+#[utoipa::path(
+    post,
+    path = "/api/v1/files/{id}/revisions",
+    tag = "files",
+    security(("bearer" = []), ("session" = [], "csrf" = [])),
+    params(
+        ("id" = uuid::Uuid, Path, description = "File id."),
+        ("Idempotency-Key" = Option<String>, Header,
+            description = "Replays the stored response for a repeated request (24 h)."),
+        ("X-TagDrive-Client-Id" = Option<String>, Header, description = "Recorded as the change event's origin."),
+    ),
+    request_body = CreateRevision,
+    responses(
+        (status = 200, description = "New current revision committed.", body = CommitResult),
+        (status = 404, description = "`not_found`: no such file of the caller.", body = ErrorBody),
+        (status = 408, description = "`body_timeout`.", body = ErrorBody),
+        (status = 409, description = "`revision_conflict`: stale `base_revision_id` (details: \
+            `current_revision_id`); `missing_blocks` (details: `hashes`); `node_trashed`; `not_a_file`.",
+            body = ErrorBody),
+        (status = 413, description = "`payload_too_large`.", body = ErrorBody),
+        (status = 422, description = "`invalid_request`: malformed body or manifest; `manifest_size_mismatch`; \
+            `size_mismatch`; `idempotency_key_reused`.", body = ErrorBody),
+        (status = 503, description = "`busy`: too many large request bodies in flight; retry later.",
+            body = ErrorBody),
+        (status = 507, description = "`quota_exceeded`.", body = ErrorBody),
+    ),
+)]
 pub async fn create_revision(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -58,10 +114,13 @@ pub async fn create_revision(
     Ok(commit_response(out))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct ManifestQuery {
+    /// Index of the first entry (default 0).
     #[serde(default)]
     from: u64,
+    /// Maximum number of entries, at most 10000 (default 1000).
     #[serde(default = "default_manifest_limit")]
     limit: u32,
 }
@@ -71,6 +130,18 @@ fn default_manifest_limit() -> u32 {
 }
 
 /// `GET /files/{id}/manifest?from=&limit=` (≤ 10000 entries per page).
+#[utoipa::path(
+    get,
+    path = "/api/v1/files/{id}/manifest",
+    tag = "files",
+    security(("bearer" = []), ("session" = [])),
+    params(("id" = uuid::Uuid, Path, description = "File id."), ManifestQuery),
+    responses(
+        (status = 200, description = "One page of the current revision's block list.", body = ManifestPage),
+        (status = 404, description = "`not_found`: no such file of the caller.", body = ErrorBody),
+        (status = 409, description = "`not_a_file`.", body = ErrorBody),
+    ),
+)]
 pub async fn manifest(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -173,6 +244,37 @@ fn header_value(s: &str) -> ApiResult<HeaderValue> {
 }
 
 /// `GET /files/{id}/content`: snapshot of the current revision, streamed; `ETag` = revision id.
+#[utoipa::path(
+    get,
+    path = "/api/v1/files/{id}/content",
+    tag = "files",
+    security(("bearer" = []), ("session" = [])),
+    params(
+        ("id" = uuid::Uuid, Path, description = "File id."),
+        ("Range" = Option<String>, Header,
+            description = "A single `bytes=a-b`, `bytes=a-` or `bytes=-n` range; anything else serves the whole file."),
+        ("If-Range" = Option<String>, Header,
+            description = "The `ETag`; on mismatch `Range` is ignored and the current revision is served."),
+    ),
+    responses(
+        (status = 200, description = "The whole file.", body = Binary, content_type = "application/octet-stream",
+            headers(
+                ("ETag" = String, description = "`\"<revision id>\"`"),
+                ("Content-Disposition" = String, description = "`attachment` with RFC 6266/5987 file name."),
+                ("Accept-Ranges" = String, description = "`bytes`"),
+            )),
+        (status = 206, description = "The requested range.", body = Binary, content_type = "application/octet-stream",
+            headers(
+                ("ETag" = String, description = "`\"<revision id>\"`"),
+                ("Content-Range" = String, description = "`bytes a-b/size`"),
+                ("Content-Disposition" = String, description = "`attachment` with RFC 6266/5987 file name."),
+            )),
+        (status = 404, description = "`not_found`: no such file of the caller.", body = ErrorBody),
+        (status = 409, description = "`not_a_file`.", body = ErrorBody),
+        (status = 416, description = "`range_not_satisfiable`.", body = ErrorBody,
+            headers(("Content-Range" = String, description = "`bytes */size`"))),
+    ),
+)]
 pub async fn content(
     State(state): State<AppState>,
     auth: AuthUser,

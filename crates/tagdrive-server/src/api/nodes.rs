@@ -17,15 +17,19 @@ use super::{caller, idempotency_key, path_id, user_id, SMALL_JSON_MAX};
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::limits::read_json;
+use crate::openapi::ErrorBody;
 use crate::state::AppState;
 
 /// Default page size of listings.
 pub(crate) const DEFAULT_PAGE: u32 = 200;
 
 /// `?cursor=<next>&limit=<n>` of paged listings (limit clamped to 1..=1000 by the service).
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct PageQuery {
+    /// `next` of the previous page.
     pub cursor: Option<String>,
+    /// Page size, clamped to 1–1000 (default 200).
     pub limit: Option<u32>,
 }
 
@@ -66,12 +70,35 @@ pub(crate) fn if_match(headers: &HeaderMap) -> ApiResult<Option<i64>> {
 }
 
 /// The caller's root folder (created on first access).
+#[utoipa::path(
+    get,
+    path = "/api/v1/nodes/root",
+    operation_id = "root_node",
+    tag = "nodes",
+    security(("bearer" = []), ("session" = [])),
+    responses(
+        (status = 200, description = "The root folder.", body = NodeSnapshot,
+            headers(("ETag" = String, description = "`\"<version>\"`"))),
+    ),
+)]
 pub async fn root(State(state): State<AppState>, auth: AuthUser) -> ApiResult<Response> {
     let n = state.drive().ensure_root(user_id(&auth)?).await?;
     Ok(node_response(StatusCode::OK, n))
 }
 
 /// One node (live or trashed) owned by the caller; anything else → 404.
+#[utoipa::path(
+    get,
+    path = "/api/v1/nodes/{id}",
+    tag = "nodes",
+    security(("bearer" = []), ("session" = [])),
+    params(("id" = uuid::Uuid, Path, description = "Node id.")),
+    responses(
+        (status = 200, description = "The node.", body = NodeSnapshot,
+            headers(("ETag" = String, description = "`\"<version>\"`"))),
+        (status = 404, description = "`not_found`: no such node of the caller.", body = ErrorBody),
+    ),
+)]
 pub async fn get_node(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -85,6 +112,20 @@ pub async fn get_node(
 }
 
 /// `GET /nodes/{id}/children?cursor&limit` → `Page<NodeSnapshot>` (live children by name key).
+#[utoipa::path(
+    get,
+    path = "/api/v1/nodes/{id}/children",
+    tag = "nodes",
+    security(("bearer" = []), ("session" = [])),
+    params(("id" = uuid::Uuid, Path, description = "Folder id."), PageQuery),
+    responses(
+        (status = 200, description = "One page of live children, ordered by name key.",
+            body = Page<NodeSnapshot>),
+        (status = 400, description = "`invalid_query`; `invalid_cursor`.", body = ErrorBody),
+        (status = 404, description = "`not_found`: no such node of the caller.", body = ErrorBody),
+        (status = 409, description = "`not_a_folder`.", body = ErrorBody),
+    ),
+)]
 pub async fn children(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -102,6 +143,19 @@ pub async fn children(
 }
 
 /// `GET /nodes/{id}/path` → `{"items": [root, …, node]}`.
+#[utoipa::path(
+    get,
+    path = "/api/v1/nodes/{id}/path",
+    operation_id = "node_path",
+    tag = "nodes",
+    security(("bearer" = []), ("session" = [])),
+    params(("id" = uuid::Uuid, Path, description = "Node id.")),
+    responses(
+        (status = 200, description = "Ancestors from the root down to the node itself.",
+            body = ItemList<NodeSnapshot>),
+        (status = 404, description = "`not_found`: no such node of the caller.", body = ErrorBody),
+    ),
+)]
 pub async fn path(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -112,6 +166,18 @@ pub async fn path(
 }
 
 /// `GET /tree?cursor&limit` → `Page<NodeSnapshot>` of all nodes (incl. root and trashed), by id.
+#[utoipa::path(
+    get,
+    path = "/api/v1/tree",
+    tag = "nodes",
+    security(("bearer" = []), ("session" = [])),
+    params(PageQuery),
+    responses(
+        (status = 200, description = "One page of all the caller's nodes (root and trashed included), by id.",
+            body = Page<NodeSnapshot>),
+        (status = 400, description = "`invalid_query`; `invalid_cursor`.", body = ErrorBody),
+    ),
+)]
 pub async fn tree(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -127,6 +193,30 @@ pub async fn tree(
 }
 
 /// `POST /folders` (`Idempotency-Key` supported) → 201 `NodeSnapshot`.
+#[utoipa::path(
+    post,
+    path = "/api/v1/folders",
+    tag = "nodes",
+    security(("bearer" = []), ("session" = [], "csrf" = [])),
+    params(
+        ("Idempotency-Key" = Option<String>, Header,
+            description = "Replays the stored response for a repeated request (24 h)."),
+        ("X-TagDrive-Client-Id" = Option<String>, Header, description = "Recorded as the change event's origin."),
+    ),
+    request_body = CreateFolder,
+    responses(
+        (status = 201, description = "Folder created.", body = NodeSnapshot,
+            headers(("ETag" = String, description = "`\"<version>\"`"))),
+        (status = 404, description = "`not_found`: no such parent of the caller.", body = ErrorBody),
+        (status = 408, description = "`body_timeout`.", body = ErrorBody),
+        (status = 409, description = "`name_conflict` (`on_conflict=fail`); `parent_trashed`; `not_a_folder`; \
+            `max_depth_exceeded`.", body = ErrorBody),
+        (status = 413, description = "`payload_too_large`.", body = ErrorBody),
+        (status = 422, description = "`invalid_request`: malformed body; `invalid_name`; \
+            `idempotency_key_reused`: same key, different request.", body = ErrorBody),
+        (status = 507, description = "`node_limit_exceeded`.", body = ErrorBody),
+    ),
+)]
 pub async fn create_folder(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -143,6 +233,32 @@ pub async fn create_folder(
 }
 
 /// `PATCH /nodes/{id}` (rename/move; optional `If-Match`, stale → 412 + `current_version`) → `NodeSnapshot`.
+#[utoipa::path(
+    patch,
+    path = "/api/v1/nodes/{id}",
+    tag = "nodes",
+    security(("bearer" = []), ("session" = [], "csrf" = [])),
+    params(
+        ("id" = uuid::Uuid, Path, description = "Node id."),
+        ("If-Match" = Option<String>, Header, description = "`\"<version>\"` (ETag) or `*`."),
+        ("X-TagDrive-Client-Id" = Option<String>, Header, description = "Recorded as the change event's origin."),
+    ),
+    request_body = UpdateNode,
+    responses(
+        (status = 200, description = "The renamed and/or moved node.", body = NodeSnapshot,
+            headers(("ETag" = String, description = "`\"<version>\"`"))),
+        (status = 400, description = "`invalid_if_match`.", body = ErrorBody),
+        (status = 404, description = "`not_found`: no such node (or target parent) of the caller.",
+            body = ErrorBody),
+        (status = 408, description = "`body_timeout`.", body = ErrorBody),
+        (status = 409, description = "`name_conflict`; `node_trashed`; `parent_trashed`; `not_a_folder`; \
+            `cycle`; `root_immutable`; `max_depth_exceeded`.", body = ErrorBody),
+        (status = 412, description = "`precondition_failed`: stale `If-Match` (details: `current_version`).",
+            body = ErrorBody),
+        (status = 413, description = "`payload_too_large`.", body = ErrorBody),
+        (status = 422, description = "`invalid_request`: malformed body; `invalid_name`.", body = ErrorBody),
+    ),
+)]
 pub async fn update_node(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -161,6 +277,26 @@ pub async fn update_node(
 }
 
 /// `DELETE /nodes/{id}` (optional `If-Match`): move to the trash → `NodeSnapshot` of the trashed node.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/nodes/{id}",
+    tag = "nodes",
+    security(("bearer" = []), ("session" = [], "csrf" = [])),
+    params(
+        ("id" = uuid::Uuid, Path, description = "Node id."),
+        ("If-Match" = Option<String>, Header, description = "`\"<version>\"` (ETag) or `*`."),
+        ("X-TagDrive-Client-Id" = Option<String>, Header, description = "Recorded as the change event's origin."),
+    ),
+    responses(
+        (status = 200, description = "The node, now in the trash (with everything under it).",
+            body = NodeSnapshot, headers(("ETag" = String, description = "`\"<version>\"`"))),
+        (status = 400, description = "`invalid_if_match`.", body = ErrorBody),
+        (status = 404, description = "`not_found`: no such node of the caller.", body = ErrorBody),
+        (status = 409, description = "`node_trashed`: already in the trash; `root_immutable`.", body = ErrorBody),
+        (status = 412, description = "`precondition_failed`: stale `If-Match` (details: `current_version`).",
+            body = ErrorBody),
+    ),
+)]
 pub async fn delete_node(
     State(state): State<AppState>,
     auth: AuthUser,

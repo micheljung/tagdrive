@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"v!: i64\" FROM upload_sessions\n           WHERE status IN ('receiving', 'processing')",
+  "describe": {
+    "columns": [
+      {
+        "name": "v!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0d7a0ff7f925203222efd58dcc9064e1feb881ea16f0bff39a0a4158700650db"
+}

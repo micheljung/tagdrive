@@ -48,7 +48,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11"
 tagdrive-blockstore = { workspace = true }
-tagdrive-core = { workspace = true, features = ["tokio"] }
+tagdrive-core = { workspace = true, features = ["tokio", "openapi"] }
 tagdrive-db = { workspace = true }
 thiserror = "2.0.21"
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync", "fs", "io-util"] }
@@ -58,7 +58,14 @@ tower-http = { version = "0.7.1", features = ["trace", "request-id", "util"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["env-filter", "json", "fmt", "ansi", "std"] }
 url = { version = "2.5.9", features = ["serde"] }
+# OpenAPI document (`src/openapi.rs`, served at `/api/v1/openapi.json`, committed as `docs/openapi.json`).
+utoipa = { version = "5.5", default-features = false, features = ["macros", "uuid"] }
 uuid = { version = "1", features = ["v7"] }
+
+# musl's malloc is slow and fragments badly under the multi-threaded runtime: the static (Docker) build uses mimalloc
+# (plan §3.13). glibc builds keep the system allocator.
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 figment = { version = "0.10.19", features = ["toml", "env", "test"] }

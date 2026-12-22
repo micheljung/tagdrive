@@ -122,3 +122,10 @@ pub async fn enqueue_if_absent(conn: &mut SqliteConnection, hash: &[u8], now: i6
     .await?;
     Ok(r.rows_affected() == 1)
 }
+
+/// Number of queued GC candidates (metrics).
+pub async fn count(conn: &mut SqliteConnection) -> Result<i64> {
+    sqlx::query_scalar!(r#"SELECT COUNT(*) AS "v!: i64" FROM gc_candidates"#)
+        .fetch_one(conn)
+        .await
+}

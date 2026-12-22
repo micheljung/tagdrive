@@ -55,8 +55,11 @@ impl Limits {
 
     /// Waits (at most `json_permit_wait_secs`) for a JSON-body permit; 503 `busy` on timeout.
     pub async fn json_permit(&self) -> ApiResult<OwnedSemaphorePermit> {
+        let started = std::time::Instant::now();
         let acquire = Arc::clone(&self.json_body).acquire_owned();
-        match tokio::time::timeout(self.permit_wait, acquire).await {
+        let res = tokio::time::timeout(self.permit_wait, acquire).await;
+        crate::service::metrics::observe_permit_wait("json_body", started);
+        match res {
             Ok(p) => Ok(p.expect("json permit semaphore is never closed")),
             Err(_) => Err(ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
