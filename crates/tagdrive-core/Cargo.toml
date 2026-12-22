@@ -11,7 +11,7 @@ description = "TagDrive core types: chunking, hashing, manifests, names (no IO r
 [dependencies]
 blake3 = "1.8"
 # Pinned: chunk boundaries must stay byte-identical (golden vectors guard upgrades).
-fastcdc = "=3.2.1"
+fastcdc = "=5.0.0"
 # Pinned: name_key derivation depends on the Unicode tables shipped by these crates.
 caseless = "=0.2.2"
 unicode-normalization = "=0.1.26"
