@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use tagdrive_testkit::{free_local_addr, temp_dir, ServerProcess, TempDir};
+use tagdrive_testkit::{free_local_addr, temp_dir, MockIdp, ServerProcess, TempDir};
 
 const BIN: &str = env!("CARGO_BIN_EXE_tagdrive");
 
@@ -16,6 +16,11 @@ struct Setup {
 }
 
 fn setup() -> Setup {
+    setup_with_issuer("http://127.0.0.1:1")
+}
+
+/// Readiness requires OIDC discovery, so serving tests pass a reachable (mock) issuer.
+fn setup_with_issuer(issuer: &str) -> Setup {
     let dir = temp_dir();
     let addr = free_local_addr();
     let metrics = free_local_addr();
@@ -36,7 +41,7 @@ shutdown_timeout_secs = 5
 data_dir = "{data}"
 
 [oidc]
-issuer = "http://127.0.0.1:1"
+issuer = "{issuer}"
 client_id = "tagdrive"
 client_secret = "test-secret-value"
 "#,
@@ -65,7 +70,8 @@ async fn spawn(config: &Path, base_url: &str) -> std::io::Result<ServerProcess> 
 
 #[tokio::test]
 async fn healthz_readyz_metrics_and_graceful_shutdown() {
-    let s = setup();
+    let idp = MockIdp::start().await.unwrap();
+    let s = setup_with_issuer(idp.issuer());
     let mut server = spawn(&s.config, &s.base_url).await.unwrap();
     let client = reqwest::Client::new();
 

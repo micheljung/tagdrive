@@ -1,23 +1,12 @@
 //! `tagdrive` — self-hosted file storage server.
 
-mod admin;
-mod api;
-mod app;
-// Foundation APIs (config accessors, error constructors, notify registry) are consumed by later milestones.
-#[allow(dead_code)]
-mod config;
-#[allow(dead_code)]
-mod error;
-#[allow(dead_code)]
-mod state;
-mod telemetry;
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-use crate::config::Config;
+use tagdrive_server::config::Config;
+use tagdrive_server::{admin, app, telemetry};
 
 #[derive(Debug, Parser)]
 #[command(name = "tagdrive", version, about = "TagDrive file storage server")]

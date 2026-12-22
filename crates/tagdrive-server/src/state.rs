@@ -1,13 +1,17 @@
 //! Shared application state handed to every handler.
 //!
-//! Later milestones add fields here (DB pool, block store, hash locks, permits, OIDC client, clock).
+//! Later milestones add fields here (block store, hash locks, permits).
 
 use std::sync::Arc;
 
 use dashmap::DashMap;
+use tagdrive_core::Clock;
+use tagdrive_db::Db;
 use tokio::sync::{watch, Notify};
 
+use crate::auth::oidc::Oidc;
 use crate::config::Config;
+use crate::service::{ChangeNotifier, DriveService, ServiceConfig};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -16,28 +20,74 @@ pub struct AppState {
 
 struct Inner {
     config: Config,
-    notify: NotifyRegistry,
+    db: Db,
+    clock: Arc<dyn Clock>,
+    oidc: Oidc,
+    notify: Arc<NotifyRegistry>,
+    drive: DriveService,
     shutdown: watch::Receiver<bool>,
 }
 
 impl AppState {
-    pub fn new(config: Config, shutdown: watch::Receiver<bool>) -> Self {
-        Self {
+    /// Builds the state. No network IO: OIDC discovery runs separately ([`Oidc::discover_with_retry`]).
+    pub fn new(
+        config: Config,
+        db: Db,
+        clock: Arc<dyn Clock>,
+        shutdown: watch::Receiver<bool>,
+    ) -> anyhow::Result<Self> {
+        let oidc = Oidc::new(&config)?;
+        let notify = Arc::new(NotifyRegistry::default());
+        let drive = DriveService::new(
+            db.clone(),
+            Arc::clone(&clock),
+            ServiceConfig::from_config(&config),
+        )
+        .with_notifier(Arc::clone(&notify) as Arc<dyn ChangeNotifier>);
+        Ok(Self {
             inner: Arc::new(Inner {
                 config,
-                notify: NotifyRegistry::default(),
+                db,
+                clock,
+                oidc,
+                notify,
+                drive,
                 shutdown,
             }),
-        }
+        })
     }
 
     pub fn config(&self) -> &Config {
         &self.inner.config
     }
 
+    pub fn db(&self) -> &Db {
+        &self.inner.db
+    }
+
+    /// Injectable wall clock (unix ms).
+    pub fn clock(&self) -> &Arc<dyn Clock> {
+        &self.inner.clock
+    }
+
+    /// OIDC relying party (discovery state, token validation).
+    pub fn oidc(&self) -> &Oidc {
+        &self.inner.oidc
+    }
+
+    /// Drive service layer (nodes, labels, trash, change feed).
+    pub fn drive(&self) -> &DriveService {
+        &self.inner.drive
+    }
+
     /// Per-user change notifications (change-feed long-poll wake-ups).
     pub fn notify(&self) -> &NotifyRegistry {
         &self.inner.notify
+    }
+
+    /// Shared handle to the registry (e.g. as the service layer's `Arc<dyn ChangeNotifier>`).
+    pub fn notify_arc(&self) -> Arc<NotifyRegistry> {
+        Arc::clone(&self.inner.notify)
     }
 
     /// Flips to `true` when graceful shutdown starts; long-running handlers (long-poll) should return early.

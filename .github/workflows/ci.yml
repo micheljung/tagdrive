@@ -30,6 +30,24 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: scripts/check-license.sh
+      - name: Cache sqlx-cli
+        id: sqlx-cli-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/sqlx*
+          key: sqlx-cli-0.9.1-${{ runner.os }}
+      - name: Install sqlx-cli 0.9.1
+        if: steps.sqlx-cli-cache.outputs.cache-hit != 'true'
+        run: cargo install sqlx-cli --version 0.9.1 --locked --no-default-features --features sqlite
+      - name: sqlx prepare --check (offline query data up to date)
+        working-directory: crates/tagdrive-db
+        env:
+          SQLX_OFFLINE: "false"
+          DATABASE_URL: sqlite://${{ runner.temp }}/sqlx-check.db
+        run: |
+          sqlx database create
+          sqlx migrate run --source migrations
+          cargo sqlx prepare --check -- --all-targets
 
   test:
     runs-on: ubuntu-latest
@@ -40,3 +58,15 @@ jobs:
           toolchain: 1.100.0
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
+
+  # AC4 idle memory (non-blocking until M7): release binary + mock IdP, one login, idle, VmRSS < 30 MB.
+  rss:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo xtask rss idle

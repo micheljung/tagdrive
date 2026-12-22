@@ -21,6 +21,8 @@ pub mod uploads;
 pub mod users;
 
 pub use pool::{Db, DbOptions, ReadConn, WriteTx};
+/// Error type of all repository functions (re-exported so callers need no direct `sqlx` dependency).
+pub use sqlx::Error;
 pub use sqlx::SqliteConnection;
 
 /// Result type of all repository functions.

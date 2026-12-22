@@ -1,17 +1,19 @@
 //! Router construction and the `serve` startup sequence (§3.10a):
 //!
 //! 1. [`acquire_data_dir_lock`] — exclusive `flock(<data_dir>/LOCK)`; single process per data dir.
-//! 2. [`run_migrations`] — open the SQLite pool and apply migrations (M2).
+//! 2. [`open_database`] — open the SQLite pools, apply migrations and check/seed `schema_meta`.
 //! 3. [`run_startup_recovery`] — tmp/staging cleanup, lease release, pending recompute (M4a). Completes **before**
 //!    the listener binds, so no request observes partially recovered state.
 //! 4. [`bind_listener`] (+ optional [`start_metrics_listener`]).
-//! 5. [`spawn_background_tasks`] — supervised completion tasks for `processing` sessions, maintenance/GC loop (M4a).
+//! 5. [`spawn_background_tasks`] — OIDC discovery (with backoff), auth maintenance (expired sessions/logins);
+//!    supervised completion tasks for `processing` sessions and the GC loop follow in M4a.
 //! 6. Serve until SIGTERM/ctrl-c, then graceful shutdown bounded by `server.shutdown_timeout_secs`.
 
 use std::fs::{File, TryLockError};
 use std::future::IntoFuture as _;
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{bail, Context as _};
@@ -24,16 +26,24 @@ use tokio::sync::watch;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::trace::TraceLayer;
 
-use crate::api;
+use tagdrive_core::{Clock, SystemClock};
+use tagdrive_db::{meta, Db};
+
 use crate::config::Config;
 use crate::state::AppState;
+use crate::{api, auth};
 
 /// Builds the full HTTP router.
 pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(api::health::healthz))
         .route("/readyz", get(api::health::readyz))
+        .merge(auth::oidc::router())
         .nest("/api/v1", api::v1_router())
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth::csrf::middleware,
+        ))
         .with_state(state)
         .layer(TraceLayer::new_for_http().make_span_with(|req: &Request| {
             // Route template only: no raw path, query string, headers or cookies in logs.
@@ -79,8 +89,45 @@ pub fn acquire_data_dir_lock(data_dir: &Path) -> anyhow::Result<DataDirLock> {
     }
 }
 
-/// Step 2 (M2): open the database pool and apply migrations. No database yet.
-pub async fn run_migrations(_config: &Config) -> anyhow::Result<()> {
+/// SQLite database file inside the data dir.
+pub const DB_FILE: &str = "tagdrive.db";
+
+/// Step 2: open `<data_dir>/tagdrive.db` (migrations run on open) and check/seed `schema_meta`.
+///
+/// `chunker` and `name_key_version` are written on first start; if a stored value differs from this binary's, the
+/// server refuses to start (manifests or `name_key`s would be inconsistent without a migration).
+pub async fn open_database(config: &Config) -> anyhow::Result<Db> {
+    let path = config.storage.data_dir.join(DB_FILE);
+    let db = Db::open(&path)
+        .await
+        .with_context(|| format!("open database {}", path.display()))?;
+    check_schema_meta(&db).await?;
+    Ok(db)
+}
+
+/// Seeds or verifies `schema_meta` (`chunker`, `name_key_version`).
+pub async fn check_schema_meta(db: &Db) -> anyhow::Result<()> {
+    let expected = [
+        (meta::CHUNKER, tagdrive_core::chunk::CHUNKER_ID),
+        (
+            meta::NAME_KEY_VERSION,
+            tagdrive_core::name::NAME_KEY_VERSION,
+        ),
+    ];
+    let mut tx = db.begin_write().await?;
+    for (key, want) in expected {
+        match meta::get(&mut tx, key).await? {
+            None => {
+                meta::set(&mut tx, key, want).await?;
+            }
+            Some(have) if have == want => {}
+            Some(have) => bail!(
+                "schema_meta.{key} is {have:?} but this tagdrive binary uses {want:?}; \
+                 refusing to start (a data migration is required)"
+            ),
+        }
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -140,8 +187,36 @@ pub async fn start_metrics_listener(
     }))
 }
 
-/// Step 5 (M4a): background tasks that run after the listener is up. None yet.
-pub fn spawn_background_tasks(_state: &AppState) {}
+/// Interval of the auth maintenance task (expired sessions and pending logins).
+const AUTH_MAINTENANCE_INTERVAL: Duration = Duration::from_secs(300);
+
+/// Step 5: background tasks that run after the listener is up: OIDC discovery (retried with backoff) and auth
+/// maintenance. M4a adds upload completion re-spawn and the GC loop.
+pub fn spawn_background_tasks(state: &AppState) {
+    let s = state.clone();
+    tokio::spawn(async move {
+        s.oidc().discover_with_retry(s.shutdown_signal()).await;
+    });
+    let s = state.clone();
+    tokio::spawn(async move {
+        let mut shutdown = s.shutdown_signal();
+        let mut tick = tokio::time::interval(AUTH_MAINTENANCE_INTERVAL);
+        loop {
+            tokio::select! {
+                _ = tick.tick() => {}
+                () = wait_for(&mut shutdown) => break,
+            }
+            match auth::cleanup_expired(&s).await {
+                Ok((sessions, logins)) if sessions + logins > 0 => {
+                    tracing::debug!(sessions, logins, "removed expired sessions/logins");
+                }
+                Ok(_) => {}
+                Err(e) => tracing::warn!(error = format!("{e:#}"), "auth maintenance failed"),
+            }
+            s.notify().prune();
+        }
+    });
+}
 
 async fn wait_for(rx: &mut watch::Receiver<bool>) {
     let _ = rx.wait_for(|v| *v).await;
@@ -178,7 +253,7 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         tracing::warn!("server.public_url is http:// (allow_insecure_http): cookies are not Secure — development only");
     }
     let _lock = acquire_data_dir_lock(&config.storage.data_dir)?;
-    run_migrations(&config).await?;
+    let db = open_database(&config).await?;
     run_startup_recovery(&config).await?;
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -188,7 +263,8 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         None => None,
     };
     let shutdown_timeout = Duration::from_secs(config.server.shutdown_timeout_secs);
-    let state = AppState::new(config, shutdown_rx.clone());
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let state = AppState::new(config, db, clock, shutdown_rx.clone())?;
     tracing::info!(
         bind = %listener.local_addr()?,
         public_url = %state.config().server.public_url.as_ref().map(|u| u.as_str()).unwrap_or_default(),
@@ -233,6 +309,31 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn schema_meta_seeded_then_mismatch_refused() {
+        let dir = tagdrive_testkit::temp_dir();
+        let db = Db::open(&dir.path().join(DB_FILE)).await.unwrap();
+        check_schema_meta(&db).await.unwrap();
+        check_schema_meta(&db).await.unwrap();
+        let mut conn = db.writer.acquire().await.unwrap();
+        assert_eq!(
+            meta::get(&mut conn, meta::CHUNKER)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(tagdrive_core::chunk::CHUNKER_ID)
+        );
+        meta::set(&mut conn, meta::NAME_KEY_VERSION, "old")
+            .await
+            .unwrap();
+        drop(conn);
+        let err = check_schema_meta(&db).await.unwrap_err().to_string();
+        assert!(
+            err.contains("name_key_version") && err.contains("refusing to start"),
+            "{err}"
+        );
+    }
 
     #[test]
     fn data_dir_lock_is_exclusive() {

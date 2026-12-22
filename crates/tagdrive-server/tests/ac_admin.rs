@@ -1,0 +1,302 @@
+//! AC14: admin role from the IdP claim, admin endpoints (session-only), admin session cap.
+
+mod common;
+
+use common::*;
+use reqwest::StatusCode;
+use serde_json::{json, Value};
+
+#[tokio::test]
+async fn ac14_admin_from_claim() {
+    let srv = TestServer::start().await;
+    let a = srv.login_as("alice").await;
+    let me = srv.me(&a).await;
+    assert_eq!(me["is_admin"], true);
+    let uid = me["id"].as_str().unwrap().to_owned();
+    let r = a
+        .client
+        .get(srv.url("/api/v1/admin/users"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+
+    // Admin sessions are capped at auth.admin_session_hours (12 h).
+    let created = srv
+        .scalar_i64(
+            "SELECT created_at FROM sessions WHERE user_id = ?",
+            &[Bind::S(&uid)],
+        )
+        .await;
+    let abs = srv
+        .scalar_i64(
+            "SELECT abs_expires_at FROM sessions WHERE user_id = ?",
+            &[Bind::S(&uid)],
+        )
+        .await;
+    let idle = srv
+        .scalar_i64(
+            "SELECT idle_expires_at FROM sessions WHERE user_id = ?",
+            &[Bind::S(&uid)],
+        )
+        .await;
+    assert_eq!(abs - created, 12 * HOUR_MS);
+    assert_eq!(idle, abs, "idle window capped by absolute expiry");
+
+    // Groups only in userinfo: still admin (merged after the sub check).
+    srv.idp.set_groups_in_id_token(false);
+    let a2 = srv.login_as("alice").await;
+    assert_eq!(srv.me(&a2).await["is_admin"], true);
+    srv.idp.set_groups_in_id_token(true);
+
+    // Demotion takes effect at the next login.
+    srv.idp.add_persona(alice().with_groups(["staff"]));
+    let r = a
+        .client
+        .get(srv.url("/api/v1/admin/users"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        r.status(),
+        StatusCode::OK,
+        "existing session keeps role until next login"
+    );
+    let demoted = srv.login_as("alice").await;
+    assert_eq!(srv.me(&demoted).await["is_admin"], false);
+    let r = demoted
+        .client
+        .get(srv.url("/api/v1/admin/users"))
+        .send()
+        .await
+        .unwrap();
+    expect_error(r, StatusCode::FORBIDDEN, "forbidden").await;
+    // The role is read per request, so the older session is demoted as well.
+    let r = a
+        .client
+        .get(srv.url("/api/v1/admin/users"))
+        .send()
+        .await
+        .unwrap();
+    expect_error(r, StatusCode::FORBIDDEN, "forbidden").await;
+
+    // Admin claim as a plain string, custom claim name.
+    let srv =
+        TestServer::start_with(&[("OIDC__ADMIN_CLAIM", "role"), ("OIDC__ADMIN_VALUE", "boss")])
+            .await;
+    srv.idp.add_persona(bob().with_claim("role", json!("boss")));
+    let b = srv.login_as("bob").await;
+    assert_eq!(srv.me(&b).await["is_admin"], true);
+    let a = srv.login_as("alice").await;
+    assert_eq!(
+        srv.me(&a).await["is_admin"],
+        false,
+        "groups no longer grant admin"
+    );
+}
+
+#[tokio::test]
+async fn ac14_admin_session_cap_on_promotion() {
+    // A session created while the user was not an admin is not capped at creation; admin routes enforce the cap.
+    let srv = TestServer::start().await;
+    let b = srv.login_as("bob").await;
+    let uid = srv.me(&b).await["id"].as_str().unwrap().to_owned();
+    srv.exec(
+        "UPDATE users SET is_admin = 1 WHERE id = ?",
+        &[Bind::S(&uid)],
+    )
+    .await;
+    let r = b
+        .client
+        .get(srv.url("/api/v1/admin/users"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    srv.exec(
+        "UPDATE sessions SET created_at = ? WHERE user_id = ?",
+        &[Bind::I(now_ms() - 13 * HOUR_MS), Bind::S(&uid)],
+    )
+    .await;
+    let r = b
+        .client
+        .get(srv.url("/api/v1/admin/users"))
+        .send()
+        .await
+        .unwrap();
+    expect_error(r, StatusCode::FORBIDDEN, "admin_reauth_required").await;
+    // Non-admin routes keep working with that session.
+    srv.me(&b).await;
+}
+
+#[tokio::test]
+async fn ac14_non_admin_forbidden() {
+    let srv = TestServer::start().await;
+    let b = srv.login_as("bob").await;
+    let uid = srv.me(&b).await["id"].as_str().unwrap().to_owned();
+    let r = b
+        .client
+        .get(srv.url("/api/v1/admin/users"))
+        .send()
+        .await
+        .unwrap();
+    expect_error(r, StatusCode::FORBIDDEN, "forbidden").await;
+    let r = b
+        .csrf(
+            &srv,
+            b.client
+                .patch(srv.url(&format!("/api/v1/admin/users/{uid}"))),
+        )
+        .json(&json!({"quota_bytes": 1u64 << 40}))
+        .send()
+        .await
+        .unwrap();
+    expect_error(r, StatusCode::FORBIDDEN, "forbidden").await;
+    let r = plain()
+        .get(srv.url("/api/v1/admin/users"))
+        .send()
+        .await
+        .unwrap();
+    expect_error(r, StatusCode::UNAUTHORIZED, "unauthenticated").await;
+}
+
+#[tokio::test]
+async fn ac14_bearer_cannot_admin() {
+    let srv = TestServer::start().await;
+    let a = srv.login_as("alice").await;
+    let uid = srv.me(&a).await["id"].as_str().unwrap().to_owned();
+    let (_, secret) = srv.create_token(&a, "admin-cli").await;
+    // The PAT itself works for normal routes …
+    let r = plain()
+        .get(srv.url("/api/v1/me"))
+        .bearer_auth(&secret)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    // … but never for admin routes.
+    let r = plain()
+        .get(srv.url("/api/v1/admin/users"))
+        .bearer_auth(&secret)
+        .send()
+        .await
+        .unwrap();
+    expect_error(r, StatusCode::FORBIDDEN, "session_required").await;
+    let r = plain()
+        .patch(srv.url(&format!("/api/v1/admin/users/{uid}")))
+        .bearer_auth(&secret)
+        .json(&json!({"quota_bytes": 1}))
+        .send()
+        .await
+        .unwrap();
+    expect_error(r, StatusCode::FORBIDDEN, "session_required").await;
+}
+
+#[tokio::test]
+async fn ac14_admin_sets_quota() {
+    let srv = TestServer::start().await;
+    let a = srv.login_as("alice").await;
+    let b = srv.login_as("bob").await;
+    let bob_id = srv.me(&b).await["id"].as_str().unwrap().to_owned();
+
+    let r = a
+        .csrf(
+            &srv,
+            a.client
+                .patch(srv.url(&format!("/api/v1/admin/users/{bob_id}"))),
+        )
+        .json(&json!({"quota_bytes": 5_000_000}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["quota_bytes"], 5_000_000);
+    assert_eq!(srv.me(&b).await["quota_bytes"], 5_000_000);
+
+    // Paged listing.
+    let p1: Value = a
+        .client
+        .get(srv.url("/api/v1/admin/users?limit=1"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(p1["users"].as_array().unwrap().len(), 1);
+    let after = p1["next_after"].as_str().expect("next page").to_owned();
+    let p2: Value = a
+        .client
+        .get(srv.url(&format!("/api/v1/admin/users?limit=1&after={after}")))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(p2["users"].as_array().unwrap().len(), 1);
+    assert_eq!(p2["next_after"], Value::Null);
+    let mut ids = vec![p1["users"][0]["id"].clone(), p2["users"][0]["id"].clone()];
+    ids.sort_by_key(|v| v.as_str().unwrap().to_owned());
+    let mut want = vec![json!(bob_id), srv.me(&a).await["id"].clone()];
+    want.sort_by_key(|v| v.as_str().unwrap().to_owned());
+    assert_eq!(ids, want);
+    let full: Value = a
+        .client
+        .get(srv.url("/api/v1/admin/users"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let bob_row = full["users"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["id"] == bob_id.as_str())
+        .unwrap();
+    assert_eq!(bob_row["quota_bytes"], 5_000_000);
+    assert_eq!(bob_row["used_bytes"], 0);
+    assert_eq!(bob_row["email"], "bob@example.test");
+
+    // Errors: unknown user, bad body, bad limit, CSRF.
+    let r = a
+        .csrf(
+            &srv,
+            a.client
+                .patch(srv.url("/api/v1/admin/users/0190e0e0-0000-7000-8000-000000000000")),
+        )
+        .json(&json!({"quota_bytes": 1}))
+        .send()
+        .await
+        .unwrap();
+    expect_error(r, StatusCode::NOT_FOUND, "not_found").await;
+    let r = a
+        .csrf(
+            &srv,
+            a.client
+                .patch(srv.url(&format!("/api/v1/admin/users/{bob_id}"))),
+        )
+        .json(&json!({"quota": 1}))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_client_error());
+    let r = a
+        .client
+        .get(srv.url("/api/v1/admin/users?limit=0"))
+        .send()
+        .await
+        .unwrap();
+    expect_error(r, StatusCode::BAD_REQUEST, "invalid_query").await;
+    let r = a
+        .client
+        .patch(srv.url(&format!("/api/v1/admin/users/{bob_id}")))
+        .json(&json!({"quota_bytes": 1}))
+        .send()
+        .await
+        .unwrap();
+    expect_error(r, StatusCode::FORBIDDEN, "csrf").await;
+}

@@ -16,7 +16,7 @@ pub async fn healthz() -> Json<Value> {
 
 /// Ready to serve traffic: data dir writable. Low free space (`storage.min_free_bytes`) is reported as a warning but
 /// does not fail readiness (downloads and deletes — which free space — must keep working).
-/// Later milestones add: DB writable (M2), block dir writable (M1/M4a).
+/// Also requires OIDC discovery to have succeeded. Later milestones add: block dir writable (M4a).
 pub async fn readyz(State(state): State<AppState>) -> ApiResult<Json<Value>> {
     let data_dir = state.config().storage.data_dir.clone();
     let min_free = state.config().storage.min_free_bytes;
@@ -25,6 +25,12 @@ pub async fn readyz(State(state): State<AppState>) -> ApiResult<Json<Value>> {
             .await
             .map_err(ApiError::internal)?;
 
+    if !state.oidc().is_ready() {
+        return Err(ApiError::service_unavailable(
+            "not_ready",
+            "identity provider not discovered yet",
+        ));
+    }
     if let Err(e) = writable {
         tracing::warn!(error = %e, "readiness: data dir not writable");
         return Err(ApiError::service_unavailable(
