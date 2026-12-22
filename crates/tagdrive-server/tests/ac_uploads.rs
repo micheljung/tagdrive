@@ -114,18 +114,47 @@ async fn ac23_upload_session_resume_after_abort() {
     )
     .join()
     .unwrap();
-    // The durable offset is somewhere in [1 MiB, 1.5 MiB] (only fsynced bytes count); resume from there.
-    let mut off = 0;
-    for _ in 0..100 {
-        off = head_offset(&a, &id).await;
-        if srv.count("SELECT COUNT(*) FROM upload_sessions").await == 1 && off >= MIB {
+    // The durable offset ends up somewhere in [1 MiB, 1.5 MiB] (only fsynced bytes count). The server may still
+    // be finishing the aborted request (fsync + offset update, then releasing the session lock) when HEAD runs,
+    // so resume like a compliant client (docs/protocol.md, web/src/lib/upload.ts): retry on `upload_busy`, on
+    // `offset_mismatch` resume from `details.received_bytes`, and on a transport error (an early 409 while the
+    // body is still being sent can surface as a connection reset) re-sync via HEAD.
+    let mut off = head_offset(&a, &id).await;
+    let mut attempts = 0;
+    loop {
+        assert!((MIB..=MIB + half as u64).contains(&off), "{off}");
+        attempts += 1;
+        assert!(attempts <= 100, "resume did not succeed");
+        let r = match a
+            .api
+            .patch_upload(&id, off, data[off as usize..].to_vec())
+            .await
+        {
+            Ok(r) => r,
+            Err(_) => {
+                off = head_offset(&a, &id).await;
+                continue;
+            }
+        };
+        if r.status() == StatusCode::NO_CONTENT {
+            assert_eq!(
+                r.headers()["upload-offset"],
+                data.len().to_string().as_str()
+            );
             break;
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert_eq!(r.status(), StatusCode::CONFLICT);
+        let body: Value = r.json().await.unwrap();
+        match body["error"].as_str() {
+            Some("offset_mismatch") => off = body["details"]["received_bytes"].as_u64().unwrap(),
+            Some("upload_busy") => {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                off = head_offset(&a, &id).await;
+            }
+            _ => panic!("unexpected conflict: {body}"),
+        }
     }
-    assert!((MIB..=MIB + half as u64).contains(&off), "{off}");
-    let r = patch(&a, &id, off, &data[off as usize..]).await;
-    assert_eq!(r.status(), StatusCode::NO_CONTENT);
+    assert_eq!(srv.count("SELECT COUNT(*) FROM upload_sessions").await, 1);
     let r = complete(&a, &id).await;
     assert_eq!(r.status(), StatusCode::ACCEPTED);
     let s = a

@@ -63,9 +63,11 @@ utoipa = { version = "5.5", default-features = false, features = ["macros", "uui
 uuid = { version = "1", features = ["v7"] }
 
 # musl's malloc is slow and fragments badly under the multi-threaded runtime: the static (Docker) build uses mimalloc
-# (plan §3.13). glibc builds keep the system allocator.
+# (plan §3.13). glibc builds keep the system allocator. `no_thp`: mimalloc otherwise `madvise(MADV_HUGEPAGE)`s its
+# arena, so with THP in `madvise` mode (Ubuntu/Debian default) every touched 2 MiB region is fully resident — idle
+# VmRSS 29–34 MB instead of ~16 MB (docs/architecture.md, "Memory").
 [target.'cfg(target_env = "musl")'.dependencies]
-mimalloc = { version = "0.1", default-features = false }
+mimalloc = { version = "0.1", default-features = false, features = ["no_thp"] }
 
 [dev-dependencies]
 figment = { version = "0.10.19", features = ["toml", "env", "test"] }

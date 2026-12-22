@@ -9,9 +9,11 @@ test.skip(!KEYCLOAK_URL, 'KEYCLOAK_URL not set');
 test('keycloak: login through the Keycloak form lands in the drive', async ({ page }) => {
   await page.goto('/');
   await expect(page).toHaveURL(new RegExp(`^${KEYCLOAK_URL!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
-  await page.getByLabel(/username|email/i).fill(process.env['KEYCLOAK_USER'] ?? 'alice');
-  await page.getByLabel(/^password$/i).fill(process.env['KEYCLOAK_PASSWORD'] ?? 'alice-password');
-  await page.getByRole('button', { name: /sign in|log in/i }).click();
+  // Keycloak's login theme (keycloak.v2) has stable ids; its <label> text is padded with whitespace, so anchored
+  // label regexes (`/^password$/`) match nothing.
+  await page.locator('#username').fill(process.env['KEYCLOAK_USER'] ?? 'alice');
+  await page.locator('#password').fill(process.env['KEYCLOAK_PASSWORD'] ?? 'alice-password');
+  await page.locator('#kc-login').click();
   await expect(page.getByRole('button', { name: 'User menu' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'My Drive' })).toBeVisible();
   // Realm user is in group tagdrive-admins → admin entry is shown.

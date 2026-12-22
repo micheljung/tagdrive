@@ -82,6 +82,13 @@ in-flight requests for up to `server.shutdown_timeout_secs`.
   `tagdrive`, UID 10001, `VOLUME /data`, port 8080); `mock-idp` carries the test IdP and `tagdrive-cli`.
 - Allocator: glibc builds use the system allocator; musl builds use mimalloc (`#[global_allocator]` under
   `cfg(target_env = "musl")`), because musl's allocator is slow and fragments under the multi-threaded runtime.
+  mimalloc is built with its `no_thp` feature: by default it `madvise(MADV_HUGEPAGE)`s its arena, so with
+  transparent huge pages in `madvise` mode (the Ubuntu/Debian and GitHub-runner default) every 2 MiB region the
+  idle server touches becomes fully resident whenever the kernel has free huge pages. Measured idle VmRSS on the
+  same host: 21.5–30.9 MB with 6–14 MiB `AnonHugePages` (34.4 MB on GitHub runners) vs 16.0–16.2 MB and 0 kB
+  without; `transfer-2g` VmHWM stays at 37.6 MB. On hosts with THP `always` the kernel uses huge pages for every
+  allocator, glibc included; that is an operator choice (`MIMALLOC_ALLOW_THP=0` additionally disables THP for the
+  process).
 - The `test-hooks` feature (fault injection, adjustable clock, `/__test/*` routes) is enabled only by
   `tagdrive-testkit`'s `tagdrive-test-server`. Building `tagdrive-server` in the same cargo invocation as the
   testkit unifies the feature into the release binary, so release, RSS and Docker builds always run
