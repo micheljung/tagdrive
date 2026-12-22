@@ -22,16 +22,19 @@ pub enum HookPoint {
     CompletionAfterCommit,
     /// Change-feed long-poll: the query found no events, before awaiting the (already enabled) notification.
     ChangesBeforeWait,
+    /// Upload `PATCH`: session lock held and offset validated, before the body is read.
+    PatchLocked,
 }
 
 impl HookPoint {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::PutAfterStage,
         Self::PutAfterPromote,
         Self::CommitAfterRevisionInsert,
         Self::CompletionBeforeCommit,
         Self::CompletionAfterCommit,
         Self::ChangesBeforeWait,
+        Self::PatchLocked,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -42,6 +45,7 @@ impl HookPoint {
             Self::CompletionBeforeCommit => "completion_before_commit",
             Self::CompletionAfterCommit => "completion_after_commit",
             Self::ChangesBeforeWait => "changes_before_wait",
+            Self::PatchLocked => "patch_locked",
         }
     }
 

@@ -266,6 +266,7 @@ impl StorageService {
                 received_bytes: s.received_bytes,
             });
         }
+        self.hook(HookPoint::PatchLocked).await?;
         let declared = to_u64(s.declared_size);
         let max = self.settings().patch_max_bytes;
         if let Some(cl) = content_length {
