@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM block_leases\n               WHERE user_id = ?1 AND hash = ?2 AND (holder = 'direct' OR holder IS ?3)\n               RETURNING size AS \"size!\", charged AS \"charged!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "size!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "charged!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "charged"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "1886b2efa3af673adad8afba779cc38d37dab16a38dab43c80d09c95d1022ca9"
+}

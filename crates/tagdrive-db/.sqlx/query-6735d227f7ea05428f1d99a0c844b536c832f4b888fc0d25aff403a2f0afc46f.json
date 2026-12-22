@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sessions SET last_seen_at = ?, idle_expires_at = MIN(?, abs_expires_at)\n         WHERE id_hash = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "6735d227f7ea05428f1d99a0c844b536c832f4b888fc0d25aff403a2f0afc46f"
+}

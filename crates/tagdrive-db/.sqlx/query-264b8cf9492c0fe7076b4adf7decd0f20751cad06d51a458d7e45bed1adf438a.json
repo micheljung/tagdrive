@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO block_leases (id, user_id, hash, holder, size, charged, expires_at)\n         VALUES (?, ?, ?, 'direct', ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "264b8cf9492c0fe7076b4adf7decd0f20751cad06d51a458d7e45bed1adf438a"
+}

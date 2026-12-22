@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM oidc_logins WHERE expires_at <= ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "5dbc2c2c7582511a5ac8afde5b465ab5776cb752f403ba52a4045b1b8d430c2b"
+}

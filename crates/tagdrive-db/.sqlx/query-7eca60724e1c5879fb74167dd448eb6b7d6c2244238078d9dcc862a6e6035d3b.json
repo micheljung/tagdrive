@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE block_leases SET expires_at = MAX(expires_at, ?)\n         WHERE user_id = ? AND hash = ? AND holder = 'direct'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "7eca60724e1c5879fb74167dd448eb6b7d6c2244238078d9dcc862a6e6035d3b"
+}

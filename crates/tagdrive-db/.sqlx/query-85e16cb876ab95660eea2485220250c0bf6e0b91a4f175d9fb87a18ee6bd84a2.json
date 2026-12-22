@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM revision_blocks WHERE owner_id = ? AND block_hash = ?)\n           AS \"v!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "v!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "85e16cb876ab95660eea2485220250c0bf6e0b91a4f175d9fb87a18ee6bd84a2"
+}

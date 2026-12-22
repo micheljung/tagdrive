@@ -1,0 +1,182 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH RECURSIVE up(id, depth) AS (\n               SELECT ?1, 0\n               UNION ALL\n               SELECT n.parent_id, up.depth + 1 FROM nodes n JOIN up ON n.id = up.id\n               WHERE n.parent_id IS NOT NULL\n           )\n           SELECT n.id AS \"id!\", n.owner_id AS \"owner_id!\", n.parent_id, n.kind AS \"kind!\",\n                  n.name AS \"name!\", n.name_key AS \"name_key!\", n.current_revision_id,\n                  n.size AS \"size!\", n.version AS \"version!\", n.created_at AS \"created_at!\",\n                  n.updated_at AS \"updated_at!\", n.trashed_at, n.trash_root_id,\n                  n.original_parent_id\n           FROM up JOIN nodes n ON n.id = up.id\n           ORDER BY up.depth DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "owner_id!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "owner_id"
+          }
+        }
+      },
+      {
+        "name": "parent_id",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "kind!",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "name!",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "name_key!",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "name_key"
+          }
+        }
+      },
+      {
+        "name": "current_revision_id",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "current_revision_id"
+          }
+        }
+      },
+      {
+        "name": "size!",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "version!",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "created_at!",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at!",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "trashed_at",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "trashed_at"
+          }
+        }
+      },
+      {
+        "name": "trash_root_id",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "trash_root_id"
+          }
+        }
+      },
+      {
+        "name": "original_parent_id",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "original_parent_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "5b59710efe8d167467011298126f158e8b46aa11e350213d3865402694cfcb80"
+}

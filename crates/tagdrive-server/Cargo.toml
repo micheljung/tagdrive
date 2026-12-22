@@ -14,3 +14,27 @@ name = "tagdrive"
 path = "src/main.rs"
 
 [dependencies]
+anyhow = "1.0.105"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "matched-path"] }
+clap = { version = "4.6.10", features = ["derive", "env"] }
+dashmap = "6.2.1"
+figment = { version = "0.10.19", features = ["toml", "env"] }
+libc = "0.2.192"
+metrics = { version = "0.25.1", default-features = false }
+metrics-exporter-prometheus = { version = "0.19.0", default-features = false }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync", "fs"] }
+tower-http = { version = "0.7.1", features = ["trace", "request-id", "util"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["env-filter", "json", "fmt", "ansi", "std"] }
+url = { version = "2.5.9", features = ["serde"] }
+
+[dev-dependencies]
+figment = { version = "0.10.19", features = ["toml", "env", "test"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
+serde_json = "1.0.157"
+tagdrive-testkit = { path = "../tagdrive-testkit" }
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread"] }

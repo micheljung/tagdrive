@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET used_bytes =\n             (SELECT COALESCE(SUM(r.size), 0) FROM nodes n\n               JOIN revisions r ON r.id = n.current_revision_id\n              WHERE n.owner_id = users.id AND n.kind = 'file')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "40660f006139a5533dd361fd1f52e141717f11b5e788c4082367b859dcba4f4f"
+}

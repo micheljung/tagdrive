@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO gc_candidates (hash, enqueued_at)\n         SELECT DISTINCT rb.block_hash, ?2 FROM revisions r\n         JOIN revision_blocks rb ON rb.revision_id = r.id\n         WHERE r.node_id = ?1\n         ON CONFLICT (hash) DO UPDATE SET enqueued_at = excluded.enqueued_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "db881b4413b052694fcb991505b1dacf35d0fe412a45bcaf779613df9788b3e2"
+}

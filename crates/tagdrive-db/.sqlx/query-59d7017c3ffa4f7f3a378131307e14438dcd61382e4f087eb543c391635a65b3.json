@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MIN(seq) AS \"v: i64\" FROM changes WHERE user_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "v: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "59d7017c3ffa4f7f3a378131307e14438dcd61382e4f087eb543c391635a65b3"
+}

@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT hash, size, created_at FROM blocks\n         WHERE ?1 IS NULL OR hash > ?1 ORDER BY hash LIMIT ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "hash",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "blocks",
+            "name": "hash"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "blocks",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "blocks",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "046b0a9e1f9c7cdd3f079f0e004c421767a6fbe02171b50fe1288282db0c3c3f"
+}

@@ -9,3 +9,11 @@ repository.workspace = true
 publish.workspace = true
 description = "TagDrive content-addressed block store."
 [dependencies]
+tagdrive-core.workspace = true
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "rt", "sync"] }
+uuid = { version = "1", features = ["v7"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt", "rt-multi-thread", "sync", "time"] }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO block_leases (id, user_id, hash, holder, size, charged, expires_at)\n         VALUES (?, ?, ?, ?, ?, 0, ?)\n         ON CONFLICT (user_id, hash, holder)\n         DO UPDATE SET expires_at = MAX(expires_at, excluded.expires_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "4e56620d69c6da7a7b68209cfc7adce6d88fc3e052bef1cbf6127b1980a6fb47"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE revisions SET superseded_at = ? WHERE id = ? AND superseded_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "52c9ddacebe04eb352f2177901357127d4babea0af9ec0bbd1727bc159c84c1b"
+}

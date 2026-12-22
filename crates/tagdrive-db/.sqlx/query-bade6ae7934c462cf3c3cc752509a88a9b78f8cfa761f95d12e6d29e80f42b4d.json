@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO gc_candidates (hash, enqueued_at) VALUES (?, ?)\n         ON CONFLICT (hash) DO UPDATE SET enqueued_at = excluded.enqueued_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "bade6ae7934c462cf3c3cc752509a88a9b78f8cfa761f95d12e6d29e80f42b4d"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO revision_blocks (revision_id, idx, owner_id, block_hash, \"offset\", size)\n               VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "c78fa69494787a6073eb6479ff1653ddc2c421204f96af7ad500c743a7ebbc4b"
+}

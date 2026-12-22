@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET pending_bytes = pending_bytes + ?1\n         WHERE id = ?2 AND used_bytes + pending_bytes + ?1 <= quota_bytes + ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "111df958cd91f3f7f2fac80defcdfd26b3e22b659ae2be80ccbc06833c6c365d"
+}

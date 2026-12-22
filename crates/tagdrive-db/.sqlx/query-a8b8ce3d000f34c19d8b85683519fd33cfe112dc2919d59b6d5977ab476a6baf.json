@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET used_bytes = used_bytes + ? WHERE id = ? RETURNING used_bytes AS \"v!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "v!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "used_bytes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a8b8ce3d000f34c19d8b85683519fd33cfe112dc2919d59b6d5977ab476a6baf"
+}

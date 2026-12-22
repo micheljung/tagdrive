@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM node_labels WHERE node_id = ? AND label_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "1548cad8b4ce369a986f4f888faf40d38a893453f2b46d3c2e8356e03982bfe3"
+}

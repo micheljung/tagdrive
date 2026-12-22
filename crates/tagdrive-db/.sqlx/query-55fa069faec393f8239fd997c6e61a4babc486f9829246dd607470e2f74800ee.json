@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM block_leases WHERE holder = ?\n           RETURNING id AS \"id!\", user_id AS \"user_id!\", hash AS \"hash!\", holder AS \"holder!\",\n                     size AS \"size!\", charged AS \"charged!: bool\", expires_at AS \"expires_at!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "user_id!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "name": "hash!",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "hash"
+          }
+        }
+      },
+      {
+        "name": "holder!",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "holder"
+          }
+        }
+      },
+      {
+        "name": "size!",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "charged!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "charged"
+          }
+        }
+      },
+      {
+        "name": "expires_at!",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "55fa069faec393f8239fd997c6e61a4babc486f9829246dd607470e2f74800ee"
+}

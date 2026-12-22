@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO nodes (id, owner_id, parent_id, kind, name, name_key, current_revision_id,\n                            size, version, created_at, updated_at, trashed_at, trash_root_id,\n                            original_parent_id)\n         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 14
+    },
+    "nullable": []
+  },
+  "hash": "3ec095c26cba93dddc49af8d1b89d9b7e44bd0809c8d5411907285a471410c1b"
+}

@@ -1,0 +1,71 @@
+//! Liveness (`/healthz`) and readiness (`/readyz`).
+
+use std::path::Path;
+
+use axum::extract::State;
+use axum::Json;
+use serde_json::{json, Value};
+
+use crate::error::{ApiError, ApiResult};
+use crate::state::AppState;
+
+/// Process is up and serving HTTP.
+pub async fn healthz() -> Json<Value> {
+    Json(json!({"status": "ok"}))
+}
+
+/// Ready to serve traffic: data dir writable. Low free space (`storage.min_free_bytes`) is reported as a warning but
+/// does not fail readiness (downloads and deletes — which free space — must keep working).
+/// Later milestones add: DB writable (M2), block dir writable (M1/M4a).
+pub async fn readyz(State(state): State<AppState>) -> ApiResult<Json<Value>> {
+    let data_dir = state.config().storage.data_dir.clone();
+    let min_free = state.config().storage.min_free_bytes;
+    let (writable, free) =
+        tokio::task::spawn_blocking(move || (probe_writable(&data_dir), free_bytes(&data_dir)))
+            .await
+            .map_err(ApiError::internal)?;
+
+    if let Err(e) = writable {
+        tracing::warn!(error = %e, "readiness: data dir not writable");
+        return Err(ApiError::service_unavailable(
+            "not_ready",
+            "data directory is not writable",
+        ));
+    }
+    let mut warnings = Vec::new();
+    if let Some(free) = free {
+        if free < min_free {
+            tracing::warn!(
+                free_bytes = free,
+                min_free_bytes = min_free,
+                "readiness: low free space"
+            );
+            warnings.push("low_free_space");
+        }
+    }
+    Ok(Json(json!({"status": "ready", "warnings": warnings})))
+}
+
+fn probe_writable(dir: &Path) -> std::io::Result<()> {
+    let probe = dir.join(".readyz-probe");
+    std::fs::write(&probe, b"ok")?;
+    std::fs::remove_file(&probe)
+}
+
+#[cfg(unix)]
+fn free_bytes(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    // SAFETY: zeroed statvfs is a valid out-parameter; `c` is a valid NUL-terminated path.
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    #[allow(clippy::unnecessary_cast)]
+    Some(st.f_bavail as u64 * st.f_frsize as u64)
+}
+
+#[cfg(not(unix))]
+fn free_bytes(_dir: &Path) -> Option<u64> {
+    None
+}

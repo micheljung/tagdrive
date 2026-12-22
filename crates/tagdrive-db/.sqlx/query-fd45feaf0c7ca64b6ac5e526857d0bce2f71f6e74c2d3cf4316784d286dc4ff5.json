@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id FROM revisions\n         WHERE superseded_at IS NOT NULL AND superseded_at < ?\n         ORDER BY superseded_at LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "revisions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fd45feaf0c7ca64b6ac5e526857d0bce2f71f6e74c2d3cf4316784d286dc4ff5"
+}

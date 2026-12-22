@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE upload_sessions\n         SET status = 'committed', result_node_id = ?, result_revision_id = ?,\n             last_activity_at = ?\n         WHERE id = ? AND status = 'processing'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "837cfe601a7365ab8c74e22ce173a85b73bc73e01e0c0cc315b2d1840bb20a12"
+}

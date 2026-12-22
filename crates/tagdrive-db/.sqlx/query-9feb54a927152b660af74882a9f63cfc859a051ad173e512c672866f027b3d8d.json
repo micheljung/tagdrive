@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET change_seq = change_seq + 1 WHERE id = ? RETURNING change_seq AS \"v!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "v!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "change_seq"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9feb54a927152b660af74882a9f63cfc859a051ad173e512c672866f027b3d8d"
+}

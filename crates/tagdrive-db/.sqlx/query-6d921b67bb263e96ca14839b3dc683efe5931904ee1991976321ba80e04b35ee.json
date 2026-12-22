@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET pending_bytes =\n             (SELECT COALESCE(SUM(l.size), 0) FROM block_leases l\n               WHERE l.user_id = users.id AND l.charged = 1 AND l.holder = 'direct')\n           + (SELECT COALESCE(SUM(s.reserved_bytes), 0) FROM upload_sessions s\n               WHERE s.user_id = users.id AND s.status IN ('receiving', 'processing'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "6d921b67bb263e96ca14839b3dc683efe5931904ee1991976321ba80e04b35ee"
+}

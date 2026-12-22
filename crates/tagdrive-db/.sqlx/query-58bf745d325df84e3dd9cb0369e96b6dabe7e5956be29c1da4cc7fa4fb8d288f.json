@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH RECURSIVE up(id) AS (\n               SELECT ?1\n               UNION\n               SELECT n.parent_id FROM nodes n JOIN up ON n.id = up.id\n               WHERE n.parent_id IS NOT NULL\n           )\n           SELECT EXISTS (SELECT 1 FROM up WHERE id = ?2) AS \"v!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "v!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "58bf745d325df84e3dd9cb0369e96b6dabe7e5956be29c1da4cc7fa4fb8d288f"
+}

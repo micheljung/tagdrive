@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT revision_id AS \"revision_id!\", idx AS \"idx!\", owner_id AS \"owner_id!\",\n                  block_hash AS \"block_hash!\", \"offset\" AS \"offset!\", size AS \"size!\"\n           FROM revision_blocks\n           WHERE revision_id = ?1 AND \"offset\" <= ?2 AND \"offset\" + size > ?2\n           ORDER BY \"offset\" DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "revision_id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "revision_blocks",
+            "name": "revision_id"
+          }
+        }
+      },
+      {
+        "name": "idx!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "revision_blocks",
+            "name": "idx"
+          }
+        }
+      },
+      {
+        "name": "owner_id!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "revision_blocks",
+            "name": "owner_id"
+          }
+        }
+      },
+      {
+        "name": "block_hash!",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "revision_blocks",
+            "name": "block_hash"
+          }
+        }
+      },
+      {
+        "name": "offset!",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "revision_blocks",
+            "name": "offset"
+          }
+        }
+      },
+      {
+        "name": "size!",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "revision_blocks",
+            "name": "size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "792a758d02e7b29e2592503a27eb50f7a814a2ffe7fa1307cd7819b74d7ba208"
+}

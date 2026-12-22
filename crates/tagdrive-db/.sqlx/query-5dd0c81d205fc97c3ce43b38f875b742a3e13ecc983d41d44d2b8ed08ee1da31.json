@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM revision_blocks WHERE block_hash = ?1)\n               OR EXISTS (SELECT 1 FROM block_leases WHERE hash = ?1)\n           AS \"v!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "v!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5dd0c81d205fc97c3ce43b38f875b742a3e13ecc983d41d44d2b8ed08ee1da31"
+}

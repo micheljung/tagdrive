@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT enqueued_at FROM gc_candidates WHERE hash = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "enqueued_at",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "gc_candidates",
+            "name": "enqueued_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b09642e2819f0da7bf5c148845e98dd10fdcb68097cd1c00eaf73a971cc179e8"
+}

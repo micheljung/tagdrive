@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO changes (user_id, seq, kind, node_id, label_id, origin, payload, created_at)\n         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "8988a3ce8d7ebcad6261979a5f5520c7f2b7487efc7971d84d82311bddf1b032"
+}

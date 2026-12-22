@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE api_tokens SET revoked_at = ?\n         WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "026a9486fa6b33c37ddee9c38507162950fc8cd5440a2d49d2904ae46e5d873e"
+}

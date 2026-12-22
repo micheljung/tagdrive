@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT revision_id, idx, owner_id, block_hash, \"offset\" AS \"offset\", size\n           FROM revision_blocks WHERE revision_id = ? AND idx >= ? ORDER BY idx LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "revision_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "revision_blocks",
+            "name": "revision_id"
+          }
+        }
+      },
+      {
+        "name": "idx",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "revision_blocks",
+            "name": "idx"
+          }
+        }
+      },
+      {
+        "name": "owner_id",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "revision_blocks",
+            "name": "owner_id"
+          }
+        }
+      },
+      {
+        "name": "block_hash",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "revision_blocks",
+            "name": "block_hash"
+          }
+        }
+      },
+      {
+        "name": "offset",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "revision_blocks",
+            "name": "offset"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "revision_blocks",
+            "name": "size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e406b29d82412a3262673ddd8e9dd67df92363e2c8645ace4e95d4728ec27495"
+}

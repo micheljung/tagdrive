@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM node_labels WHERE node_id = ?\n           AND label_id NOT IN (SELECT value FROM json_each(?))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "e0596f93cb6d25591ed4431140f7449ce55fe5831f2978947c30fa06fcab76c9"
+}

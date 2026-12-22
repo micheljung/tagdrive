@@ -1,0 +1,182 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT n.id AS \"id!\", n.owner_id AS \"owner_id!\", n.parent_id, n.kind AS \"kind!\",\n                  n.name AS \"name!\", n.name_key AS \"name_key!\", n.current_revision_id,\n                  n.size AS \"size!\", n.version AS \"version!\", n.created_at AS \"created_at!\",\n                  n.updated_at AS \"updated_at!\", n.trashed_at, n.trash_root_id,\n                  n.original_parent_id\n           FROM nodes n JOIN node_labels nl ON nl.node_id = n.id\n           WHERE n.owner_id = ?1 AND n.trashed_at IS NULL\n             AND nl.label_id IN (SELECT value FROM json_each(?2))\n             AND (?3 IS NULL OR n.id > ?3)\n           GROUP BY n.id\n           HAVING NOT ?4\n               OR COUNT(DISTINCT nl.label_id) = (SELECT COUNT(DISTINCT value) FROM json_each(?2))\n           ORDER BY n.id LIMIT ?5",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "owner_id!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "owner_id"
+          }
+        }
+      },
+      {
+        "name": "parent_id",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "kind!",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "name!",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "name_key!",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "name_key"
+          }
+        }
+      },
+      {
+        "name": "current_revision_id",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "current_revision_id"
+          }
+        }
+      },
+      {
+        "name": "size!",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "version!",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "created_at!",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at!",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "trashed_at",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "trashed_at"
+          }
+        }
+      },
+      {
+        "name": "trash_root_id",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "trash_root_id"
+          }
+        }
+      },
+      {
+        "name": "original_parent_id",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "original_parent_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "f887fa6cc3b924ab181447ad9ba9a84627882c3a6216458115199a1e3bb953ec"
+}

@@ -9,3 +9,9 @@ repository.workspace = true
 publish.workspace = true
 description = "TagDrive SQLite persistence layer."
 [dependencies]
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "macros", "migrate"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

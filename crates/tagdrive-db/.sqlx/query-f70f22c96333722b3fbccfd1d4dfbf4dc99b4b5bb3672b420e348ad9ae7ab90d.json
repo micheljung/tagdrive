@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE nodes SET version = version + 1, updated_at = ?2 WHERE id = ?1\n           RETURNING version AS \"v!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "v!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f70f22c96333722b3fbccfd1d4dfbf4dc99b4b5bb3672b420e348ad9ae7ab90d"
+}

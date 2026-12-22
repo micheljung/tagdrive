@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COALESCE(SUM(r.size), 0) AS \"v!: i64\"\n           FROM nodes n JOIN revisions r ON r.id = n.current_revision_id\n           WHERE n.owner_id = ? AND n.kind = 'file'",
+  "describe": {
+    "columns": [
+      {
+        "name": "v!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "124030adf724fea076157f4150500fb04c1b38f24411852583906d7c62cc3493"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO oidc_logins (state, binding_hash, pkce_verifier, nonce, return_to, expires_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "46121d0ec27bde387f63b34d082008a520cd8f30d83d4e7bba8d437fd9717435"
+}

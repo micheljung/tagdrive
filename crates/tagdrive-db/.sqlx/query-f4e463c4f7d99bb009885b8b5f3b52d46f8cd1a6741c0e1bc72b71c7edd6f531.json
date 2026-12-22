@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE nodes SET parent_id = ?2, name = ?3, name_key = ?4, version = version + 1,\n                            updated_at = ?6\n           WHERE id = ?1 AND (?5 IS NULL OR version = ?5)\n           RETURNING version AS \"v!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "v!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f4e463c4f7d99bb009885b8b5f3b52d46f8cd1a6741c0e1bc72b71c7edd6f531"
+}

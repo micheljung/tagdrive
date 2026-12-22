@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM block_leases WHERE id IN (\n               SELECT id FROM block_leases WHERE expires_at <= ?1 ORDER BY expires_at LIMIT ?2\n           )\n           RETURNING id AS \"id!\", user_id AS \"user_id!\", hash AS \"hash!\", holder AS \"holder!\",\n                     size AS \"size!\", charged AS \"charged!: bool\", expires_at AS \"expires_at!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "user_id!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "name": "hash!",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "hash"
+          }
+        }
+      },
+      {
+        "name": "holder!",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "holder"
+          }
+        }
+      },
+      {
+        "name": "size!",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "charged!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "charged"
+          }
+        }
+      },
+      {
+        "name": "expires_at!",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6040ef584b1ac058061e6719f4096fba5ea0343b9df4ac2848f08a9f1561be9f"
+}

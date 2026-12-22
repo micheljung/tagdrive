@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM block_leases WHERE user_id = ?1 AND hash = ?2)\n               OR EXISTS (SELECT 1 FROM revision_blocks WHERE owner_id = ?1 AND block_hash = ?2)\n           AS \"v!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "v!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f1ebe162d91e03e61e25af9f9cfa94172747efac5ec9693f884c7946b6fb1b86"
+}

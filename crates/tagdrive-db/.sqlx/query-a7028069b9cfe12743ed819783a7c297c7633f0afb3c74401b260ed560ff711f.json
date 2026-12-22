@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT\n             (SELECT COALESCE(SUM(size), 0) FROM block_leases\n               WHERE user_id = ?1 AND charged = 1 AND holder = 'direct')\n           + (SELECT COALESCE(SUM(reserved_bytes), 0) FROM upload_sessions\n               WHERE user_id = ?1 AND status IN ('receiving', 'processing')) AS \"v!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "v!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a7028069b9cfe12743ed819783a7c297c7633f0afb3c74401b260ed560ff711f"
+}

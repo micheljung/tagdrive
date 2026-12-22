@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE upload_sessions SET status = ?, last_activity_at = ? WHERE id = ? AND status = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "cdf0b580a294b577a7d53f32ed2f0405f164370f9bd5c6ad40ffacedba5b73da"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM blocks WHERE hash = ?1\n           AND NOT EXISTS (SELECT 1 FROM revision_blocks WHERE block_hash = ?1)\n           AND NOT EXISTS (SELECT 1 FROM block_leases WHERE hash = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "95d5f244186b59ffd90e466a4e97ed67186cf7f03373d2a1b96ac1ae03da7de6"
+}

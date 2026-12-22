@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO gc_candidates (hash, enqueued_at)\n         SELECT b.hash, ? FROM blocks b\n         WHERE NOT EXISTS (SELECT 1 FROM revision_blocks rb WHERE rb.block_hash = b.hash)\n           AND NOT EXISTS (SELECT 1 FROM block_leases l WHERE l.hash = b.hash)\n           AND NOT EXISTS (SELECT 1 FROM gc_candidates g WHERE g.hash = b.hash)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "7b6a7f605f8a42945f3b41752d6b72485d01b66710eed69bc1207a4cc9c7f3ae"
+}

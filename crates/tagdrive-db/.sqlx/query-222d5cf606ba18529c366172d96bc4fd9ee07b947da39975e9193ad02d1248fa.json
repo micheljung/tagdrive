@@ -1,0 +1,218 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, user_id, parent_id, name, on_conflict, target_node_id, base_revision_id,\n                declared_size, reserved_bytes, received_bytes, status, result_node_id,\n                result_revision_id, error, client_mtime, last_activity_at, expires_at\n         FROM upload_sessions WHERE status = ? ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "user_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "name": "parent_id",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "on_conflict",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "on_conflict"
+          }
+        }
+      },
+      {
+        "name": "target_node_id",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "target_node_id"
+          }
+        }
+      },
+      {
+        "name": "base_revision_id",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "base_revision_id"
+          }
+        }
+      },
+      {
+        "name": "declared_size",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "declared_size"
+          }
+        }
+      },
+      {
+        "name": "reserved_bytes",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "reserved_bytes"
+          }
+        }
+      },
+      {
+        "name": "received_bytes",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "received_bytes"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "result_node_id",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "result_node_id"
+          }
+        }
+      },
+      {
+        "name": "result_revision_id",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "result_revision_id"
+          }
+        }
+      },
+      {
+        "name": "error",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "name": "client_mtime",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "client_mtime"
+          }
+        }
+      },
+      {
+        "name": "last_activity_at",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "last_activity_at"
+          }
+        }
+      },
+      {
+        "name": "expires_at",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "222d5cf606ba18529c366172d96bc4fd9ee07b947da39975e9193ad02d1248fa"
+}

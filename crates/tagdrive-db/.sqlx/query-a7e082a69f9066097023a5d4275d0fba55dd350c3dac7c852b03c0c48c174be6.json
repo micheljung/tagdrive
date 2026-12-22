@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO revisions (id, node_id, owner_id, base_revision_id, size, block_count, chunker,\n                                client_mtime, origin, created_at, superseded_at)\n         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "a7e082a69f9066097023a5d4275d0fba55dd350c3dac7c852b03c0c48c174be6"
+}

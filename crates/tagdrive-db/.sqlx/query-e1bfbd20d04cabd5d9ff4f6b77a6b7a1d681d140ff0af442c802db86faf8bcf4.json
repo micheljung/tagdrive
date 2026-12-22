@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM sessions WHERE abs_expires_at <= ?1 OR idle_expires_at <= ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "e1bfbd20d04cabd5d9ff4f6b77a6b7a1d681d140ff0af442c802db86faf8bcf4"
+}

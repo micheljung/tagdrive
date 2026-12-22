@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM oidc_logins WHERE state = ?\n           RETURNING state AS \"state!\", binding_hash AS \"binding_hash!\",\n                     pkce_verifier AS \"pkce_verifier!\", nonce AS \"nonce!\",\n                     return_to AS \"return_to!\", expires_at AS \"expires_at!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "state!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "oidc_logins",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "binding_hash!",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "oidc_logins",
+            "name": "binding_hash"
+          }
+        }
+      },
+      {
+        "name": "pkce_verifier!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "oidc_logins",
+            "name": "pkce_verifier"
+          }
+        }
+      },
+      {
+        "name": "nonce!",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "oidc_logins",
+            "name": "nonce"
+          }
+        }
+      },
+      {
+        "name": "return_to!",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "oidc_logins",
+            "name": "return_to"
+          }
+        }
+      },
+      {
+        "name": "expires_at!",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "oidc_logins",
+            "name": "expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b38e0fc76aa7f0c5152017446701f46c2b986d2e6cc375274c9e257463d44c23"
+}
