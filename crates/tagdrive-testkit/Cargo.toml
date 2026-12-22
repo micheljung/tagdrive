@@ -23,7 +23,7 @@ path = "src/bin/tagdrive-test-server.rs"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "form"] }
 base64 = "0.22"
 libc = "0.2.192"
-parking_lot = "0.12"
+parking_lot = "0.13"
 getrandom = { version = "0.4", features = ["sys_rng"] }
 rand_chacha = "0.9"
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
