@@ -1,0 +1,12 @@
+# Build output
+/target/
+/target-*/
+
+# OMC planning/runtime artifacts (never committed)
+.omc/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store

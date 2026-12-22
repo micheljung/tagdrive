@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/tagdrive-core",
+    "crates/tagdrive-blockstore",
+    "crates/tagdrive-db",
+    "crates/tagdrive-server",
+    "crates/tagdrive-cli",
+    "crates/tagdrive-testkit",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.100"
+authors = ["Michel Jung <michel@micheljung.ch>"]
+license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+repository = "https://github.com/micheljung/tagdrive"
+publish = false
+
+[workspace.dependencies]
+tagdrive-core = { path = "crates/tagdrive-core" }
+tagdrive-blockstore = { path = "crates/tagdrive-blockstore" }
+tagdrive-db = { path = "crates/tagdrive-db" }
+tagdrive-testkit = { path = "crates/tagdrive-testkit" }

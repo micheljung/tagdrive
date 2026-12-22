@@ -1,0 +1,16 @@
+[package]
+name = "tagdrive-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "TagDrive command-line client."
+
+[[bin]]
+name = "tagdrive-cli"
+path = "src/main.rs"
+
+[dependencies]
