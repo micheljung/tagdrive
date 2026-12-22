@@ -42,7 +42,7 @@ jobs:
           fi
       - name: Cache sqlx-cli
         id: sqlx-cli-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/sqlx*
           key: sqlx-cli-0.9.1-${{ runner.os }}
