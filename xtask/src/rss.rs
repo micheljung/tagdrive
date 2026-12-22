@@ -1,9 +1,13 @@
-//! `cargo xtask rss idle`: AC4 idle-memory check.
+//! RSS checks against a release `tagdrive` binary (built here unless `--binary` is given):
 //!
-//! Builds (or takes) the release `tagdrive` and `tagdrive-mock-idp` binaries, starts the IdP and the server on a
-//! fresh temp data dir, waits for `/readyz`, performs one browser-style login and one authenticated
-//! `GET /api/v1/me`, then idles for `--idle-secs` (default 10) with a few `/healthz` hits, reads `VmRSS` from
-//! `/proc/<pid>/status` and fails if it is `>= --limit` bytes (default 30 000 000, decimal MB per plan §1).
+//! - `cargo xtask rss idle` (AC4): start the IdP and the server on a fresh temp data dir, wait for `/readyz`, perform
+//!   one browser-style login and one authenticated `GET /api/v1/me`, idle for `--idle-secs` (default 10) with a few
+//!   `/healthz` hits, read `VmRSS` from `/proc/<pid>/status` and fail if it is `>= --limit` bytes (default
+//!   30 000 000, decimal MB per plan §1).
+//! - `cargo xtask rss transfer-2g` (AC5): log in, create a PAT, generate a 2 GiB file, upload it via the block
+//!   protocol (testkit client) and via an upload session (8 MiB PATCHes, server-side chunking), download it fully
+//!   and the last 100 MiB as a range, check BLAKE3 equality, read `VmHWM` and fail if it is `>= --limit` (default
+//!   100 000 000).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -12,21 +16,27 @@ use std::time::Duration;
 use tagdrive_testkit::{free_local_addr, temp_dir, ServerProcess};
 
 const DEFAULT_LIMIT: u64 = 30_000_000;
+const DEFAULT_TRANSFER_LIMIT: u64 = 100_000_000;
 const DEFAULT_IDLE_SECS: u64 = 10;
+const DEFAULT_TRANSFER_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-struct Opts {
-    binary: Option<PathBuf>,
-    mock_idp: Option<PathBuf>,
-    idle_secs: u64,
-    limit: u64,
+pub(crate) struct Opts {
+    pub(crate) binary: Option<PathBuf>,
+    pub(crate) mock_idp: Option<PathBuf>,
+    pub(crate) idle_secs: u64,
+    pub(crate) limit: u64,
+    pub(crate) bytes: u64,
+    pub(crate) session: bool,
 }
 
-fn parse(args: &[String]) -> Result<Opts, String> {
+fn parse(args: &[String], limit: u64) -> Result<Opts, String> {
     let mut o = Opts {
         binary: None,
         mock_idp: None,
         idle_secs: DEFAULT_IDLE_SECS,
-        limit: DEFAULT_LIMIT,
+        limit,
+        bytes: DEFAULT_TRANSFER_BYTES,
+        session: true,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -38,35 +48,46 @@ fn parse(args: &[String]) -> Result<Opts, String> {
                 o.idle_secs = val()?.parse().map_err(|e| format!("--idle-secs: {e}"))?
             }
             "--limit" => o.limit = val()?.parse().map_err(|e| format!("--limit: {e}"))?,
+            "--bytes" => o.bytes = val()?.parse().map_err(|e| format!("--bytes: {e}"))?,
+            "--no-session" => o.session = false,
             other => return Err(format!("unknown argument {other}")),
         }
     }
     Ok(o)
 }
 
+const USAGE: &str = "usage: cargo xtask rss idle [--binary <path>] [--mock-idp <path>] [--idle-secs <n>] [--limit <bytes>]
+       cargo xtask rss transfer-2g [--binary <path>] [--mock-idp <path>] [--bytes <n>] [--no-session] [--limit <bytes>]";
+
 pub fn main(args: &[String]) -> ExitCode {
-    match args.first().map(String::as_str) {
-        Some("idle") => {}
+    let (task, limit) = match args.first().map(String::as_str) {
+        Some("idle") => ("idle", DEFAULT_LIMIT),
+        Some("transfer-2g") => ("transfer-2g", DEFAULT_TRANSFER_LIMIT),
         _ => {
-            eprintln!("usage: cargo xtask rss idle [--binary <path>] [--mock-idp <path>] [--idle-secs <n>] [--limit <bytes>]");
+            eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
-    }
-    let opts = match parse(&args[1..]) {
+    };
+    let opts = match parse(&args[1..], limit) {
         Ok(o) => o,
         Err(e) => {
             eprintln!("xtask rss: {e}");
             return ExitCode::from(2);
         }
     };
-    let rt = tokio::runtime::Builder::new_current_thread()
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
         .enable_all()
         .build()
         .expect("tokio runtime");
-    match rt.block_on(idle(opts)) {
+    let res = match task {
+        "idle" => rt.block_on(idle(opts)),
+        _ => rt.block_on(crate::transfer::transfer(opts)),
+    };
+    match res {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("xtask rss idle: {e}");
+            eprintln!("xtask rss {task}: {e}");
             ExitCode::FAILURE
         }
     }
@@ -96,32 +117,27 @@ fn target_dir() -> PathBuf {
 fn build_release() -> Result<(PathBuf, PathBuf), String> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     eprintln!("xtask rss: building release binaries…");
-    let status = Command::new(cargo)
-        .current_dir(workspace_root())
-        .args([
-            "build",
-            "--release",
-            "--locked",
-            "-p",
-            "tagdrive-server",
-            "--bin",
-            "tagdrive",
-            "-p",
-            "tagdrive-testkit",
-            "--bin",
-            "tagdrive-mock-idp",
-        ])
-        .status()
-        .map_err(|e| format!("run cargo: {e}"))?;
-    if !status.success() {
-        return Err(format!("cargo build failed: {status}"));
+    // Two invocations: building tagdrive-testkit in the same one would unify tagdrive-server's `test-hooks`
+    // feature (enabled by the testkit's test server) into the measured `tagdrive` binary.
+    for (pkg, bin) in [
+        ("tagdrive-server", "tagdrive"),
+        ("tagdrive-testkit", "tagdrive-mock-idp"),
+    ] {
+        let status = Command::new(&cargo)
+            .current_dir(workspace_root())
+            .args(["build", "--release", "--locked", "-p", pkg, "--bin", bin])
+            .status()
+            .map_err(|e| format!("run cargo: {e}"))?;
+        if !status.success() {
+            return Err(format!("cargo build -p {pkg} failed: {status}"));
+        }
     }
     let dir = target_dir().join("release");
     Ok((dir.join("tagdrive"), dir.join("tagdrive-mock-idp")))
 }
 
 /// `(VmRSS, VmHWM)` in bytes.
-fn read_rss(pid: u32) -> Result<(u64, u64), String> {
+pub(crate) fn read_rss(pid: u32) -> Result<(u64, u64), String> {
     let status = std::fs::read_to_string(format!("/proc/{pid}/status"))
         .map_err(|e| format!("read /proc/{pid}/status: {e}"))?;
     let field = |name: &str| -> Result<u64, String> {
@@ -136,7 +152,7 @@ fn read_rss(pid: u32) -> Result<(u64, u64), String> {
     Ok((field("VmRSS:")?, field("VmHWM:")?))
 }
 
-async fn expect_status(
+pub(crate) async fn expect_status(
     resp: reqwest::Response,
     want: u16,
     what: &str,
@@ -148,7 +164,7 @@ async fn expect_status(
     }
 }
 
-fn location(resp: &reqwest::Response) -> Result<String, String> {
+pub(crate) fn location(resp: &reqwest::Response) -> Result<String, String> {
     resp.headers()
         .get("location")
         .and_then(|v| v.to_str().ok())
@@ -156,8 +172,9 @@ fn location(resp: &reqwest::Response) -> Result<String, String> {
         .ok_or_else(|| "missing Location header".to_owned())
 }
 
-async fn idle(o: Opts) -> Result<(), String> {
-    let (binary, mock_idp) = match (o.binary, o.mock_idp) {
+/// Resolves (or builds) the server and mock IdP binaries.
+pub(crate) fn binaries(o: &Opts) -> Result<(PathBuf, PathBuf), String> {
+    let (binary, mock_idp) = match (o.binary.clone(), o.mock_idp.clone()) {
         (Some(b), Some(m)) => (b, m),
         // `--binary` alone: the mock IdP next to it (same target dir).
         (Some(b), None) => {
@@ -174,10 +191,20 @@ async fn idle(o: Opts) -> Result<(), String> {
             return Err(format!("binary not found: {}", p.display()));
         }
     }
+    Ok((binary, mock_idp))
+}
 
+/// A running mock IdP + `tagdrive` on a fresh data dir.
+pub(crate) struct Running {
+    pub(crate) _idp: ServerProcess,
+    pub(crate) server: ServerProcess,
+    pub(crate) _data: tagdrive_testkit::TempDir,
+}
+
+pub(crate) async fn start(binary: &Path, mock_idp: &Path) -> Result<Running, String> {
     let idp_addr = free_local_addr();
     let idp_url = format!("http://{idp_addr}");
-    let _idp = ServerProcess::builder(&mock_idp)
+    let idp = ServerProcess::builder(mock_idp)
         .env("MOCK_IDP_BIND", idp_addr.to_string())
         .base_url(&idp_url)
         .ready_path("/.well-known/openid-configuration")
@@ -188,7 +215,7 @@ async fn idle(o: Opts) -> Result<(), String> {
     let data = temp_dir();
     let addr = free_local_addr();
     let base = format!("http://{addr}");
-    let server = ServerProcess::builder(&binary)
+    let server = ServerProcess::builder(binary)
         .env("TAGDRIVE_SERVER__BIND", addr.to_string())
         .env("TAGDRIVE_SERVER__PUBLIC_URL", &base)
         .env("TAGDRIVE_SERVER__ALLOW_INSECURE_HTTP", "true")
@@ -200,9 +227,15 @@ async fn idle(o: Opts) -> Result<(), String> {
         .spawn()
         .await
         .map_err(|e| format!("start tagdrive: {e}"))?;
-    let pid = server.pid();
+    Ok(Running {
+        _idp: idp,
+        server,
+        _data: data,
+    })
+}
 
-    // One browser login (cookie jar, manual redirects) and one authenticated GET /api/v1/me.
+/// Browser-style login (cookie jar, manual redirects); returns the logged-in client.
+pub(crate) async fn login(server: &ServerProcess) -> Result<reqwest::Client, String> {
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .redirect(reqwest::redirect::Policy::none())
@@ -222,6 +255,20 @@ async fn idle(o: Opts) -> Result<(), String> {
     let r = expect_status(get(location(&r)?).await?, 303, "IdP /authorize").await?;
     let r = expect_status(get(location(&r)?).await?, 303, "/auth/callback").await?;
     drop(r);
+    Ok(client)
+}
+
+async fn idle(o: Opts) -> Result<(), String> {
+    let (binary, mock_idp) = binaries(&o)?;
+    let running = start(&binary, &mock_idp).await?;
+    let server = &running.server;
+    let client = login(server).await?;
+    let get = |url: String| {
+        let c = client.clone();
+        async move { c.get(url).send().await.map_err(|e| e.to_string()) }
+    };
+    let pid = server.pid();
+
     expect_status(get(server.url("/api/v1/me")).await?, 200, "GET /api/v1/me").await?;
 
     let hits = 5u64;

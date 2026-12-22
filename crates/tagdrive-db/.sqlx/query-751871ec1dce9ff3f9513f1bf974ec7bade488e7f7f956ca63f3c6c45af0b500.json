@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT hash AS \"hash!: Vec<u8>\" FROM (\n               SELECT block_hash AS hash FROM revision_blocks\n               UNION SELECT hash FROM block_leases\n           ) AS r\n           WHERE NOT EXISTS (SELECT 1 FROM blocks b WHERE b.hash = r.hash)\n           LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "hash!: Vec<u8>",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "751871ec1dce9ff3f9513f1bf974ec7bade488e7f7f956ca63f3c6c45af0b500"
+}

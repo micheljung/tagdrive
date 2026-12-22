@@ -208,3 +208,12 @@ pub async fn reap_expired(conn: &mut SqliteConnection, now: i64, limit: i64) -> 
     settle_deleted(conn, &rows, now).await?;
     Ok(rows)
 }
+
+/// Distinct non-`direct` holders (upload session ids) that still hold leases (startup recovery).
+pub async fn upload_holders(conn: &mut SqliteConnection) -> Result<Vec<String>> {
+    sqlx::query_scalar!(
+        "SELECT DISTINCT holder FROM block_leases WHERE holder <> 'direct' ORDER BY holder"
+    )
+    .fetch_all(conn)
+    .await
+}

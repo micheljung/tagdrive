@@ -2,8 +2,11 @@
 //!
 //! - `rss idle [--binary <tagdrive>] [--mock-idp <tagdrive-mock-idp>] [--idle-secs N] [--limit BYTES]` — AC4 idle
 //!   memory check (see [`rss`]).
+//! - `rss transfer-2g [--binary <tagdrive>] [--bytes N] [--no-session] [--limit BYTES]` — AC5 peak memory while
+//!   uploading (block protocol + upload session) and downloading (full + range) a 2 GiB file.
 
 mod rss;
+mod transfer;
 
 use std::process::ExitCode;
 
@@ -12,7 +15,10 @@ const USAGE: &str = "usage: cargo xtask <task>
 tasks:
   rss idle [--binary <path>] [--mock-idp <path>] [--idle-secs <n>] [--limit <bytes>]
       Start the release `tagdrive` against the mock IdP, log in once, idle, and check VmRSS < limit
-      (default 30000000). Without --binary the release binaries are built first.";
+      (default 30000000). Without --binary the release binaries are built first.
+  rss transfer-2g [--binary <path>] [--mock-idp <path>] [--bytes <n>] [--no-session] [--limit <bytes>]
+      Upload a 2 GiB file via the block protocol and an upload session, download it fully and the last
+      100 MiB as a range; check BLAKE3 equality and VmHWM < limit (default 100000000).";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

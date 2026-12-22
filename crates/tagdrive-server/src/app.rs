@@ -2,11 +2,12 @@
 //!
 //! 1. [`acquire_data_dir_lock`] — exclusive `flock(<data_dir>/LOCK)`; single process per data dir.
 //! 2. [`open_database`] — open the SQLite pools, apply migrations and check/seed `schema_meta`.
-//! 3. [`run_startup_recovery`] — tmp/staging cleanup, lease release, pending recompute (M4a). Completes **before**
-//!    the listener binds, so no request observes partially recovered state.
+//! 3. [`AppState::new`] opens the block store (clearing `blocks/.tmp`), then [`run_startup_recovery`] — staging
+//!    cleanup, release of finished sessions' leases, `pending_bytes` recompute. Completes **before** the listener
+//!    binds, so no request observes partially recovered state.
 //! 4. [`bind_listener`] (+ optional [`start_metrics_listener`]).
-//! 5. [`spawn_background_tasks`] — OIDC discovery (with backoff), auth maintenance (expired sessions/logins);
-//!    supervised completion tasks for `processing` sessions and the GC loop follow in M4a.
+//! 5. [`spawn_background_tasks`] — OIDC discovery (with backoff), auth maintenance (expired sessions/logins),
+//!    re-spawned supervised completion tasks for `processing` sessions, and the maintenance/GC loop.
 //! 6. Serve until SIGTERM/ctrl-c, then graceful shutdown bounded by `server.shutdown_timeout_secs`.
 
 use std::fs::{File, TryLockError};
@@ -30,12 +31,20 @@ use tagdrive_core::{Clock, SystemClock};
 use tagdrive_db::{meta, Db};
 
 use crate::config::Config;
+use crate::hooks::CommitHooks;
+use crate::service::gc::RecoveryReport;
 use crate::state::AppState;
-use crate::{api, auth};
+use crate::{api, auth, maintenance};
 
 /// Builds the full HTTP router.
 pub fn build_router(state: AppState) -> Router {
+    build_router_with(state, None)
+}
+
+/// [`build_router`] plus `extra` routes merged at the root (test server control routes).
+pub fn build_router_with(state: AppState, extra: Option<Router<AppState>>) -> Router {
     Router::new()
+        .merge(extra.unwrap_or_default())
         .route("/healthz", get(api::health::healthz))
         .route("/readyz", get(api::health::readyz))
         .merge(auth::oidc::router())
@@ -131,9 +140,20 @@ pub async fn check_schema_meta(db: &Db) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Step 3 (M4a, §3.10a): startup recovery before the listener binds. Nothing to recover yet.
-pub async fn run_startup_recovery(_config: &Config) -> anyhow::Result<()> {
-    Ok(())
+/// Step 3 (§3.10a): startup recovery before the listener binds. Returns the `processing` sessions to re-spawn.
+pub async fn run_startup_recovery(state: &AppState) -> anyhow::Result<RecoveryReport> {
+    let report = state
+        .storage()
+        .recover()
+        .await
+        .map_err(|e| anyhow::anyhow!("startup recovery: {e}"))?;
+    tracing::info!(
+        staging_files_removed = report.staging_files_removed,
+        holders_released = report.holders_released,
+        processing = report.processing.len(),
+        "startup recovery complete"
+    );
+    Ok(report)
 }
 
 /// Step 4: bind the main HTTP listener.
@@ -190,9 +210,13 @@ pub async fn start_metrics_listener(
 /// Interval of the auth maintenance task (expired sessions and pending logins).
 const AUTH_MAINTENANCE_INTERVAL: Duration = Duration::from_secs(300);
 
-/// Step 5: background tasks that run after the listener is up: OIDC discovery (retried with backoff) and auth
-/// maintenance. M4a adds upload completion re-spawn and the GC loop.
-pub fn spawn_background_tasks(state: &AppState) {
+/// Step 5: background tasks that run after the listener is up: OIDC discovery (retried with backoff), auth
+/// maintenance, re-spawned completion tasks for `processing` upload sessions, and the maintenance/GC loop.
+pub fn spawn_background_tasks(state: &AppState, recovery: RecoveryReport) {
+    for id in recovery.processing {
+        state.storage().spawn_completion(id, None);
+    }
+    maintenance::spawn(state);
     let s = state.clone();
     tokio::spawn(async move {
         s.oidc().discover_with_retry(s.shutdown_signal()).await;
@@ -247,35 +271,59 @@ pub async fn shutdown_signal() {
     }
 }
 
+/// Injection points for [`serve_with`]: the clock, test hooks and extra routes (test server only).
+pub struct ServeOptions {
+    pub clock: Arc<dyn Clock>,
+    pub hooks: CommitHooks,
+    pub extra_routes: Option<Router<AppState>>,
+}
+
+impl Default for ServeOptions {
+    fn default() -> Self {
+        Self {
+            clock: Arc::new(SystemClock),
+            hooks: CommitHooks::default(),
+            extra_routes: None,
+        }
+    }
+}
+
 /// Runs the server (startup sequence in the module docs) until a shutdown signal.
 pub async fn serve(config: Config) -> anyhow::Result<()> {
+    serve_with(config, ServeOptions::default()).await
+}
+
+/// [`serve`] with explicit [`ServeOptions`].
+pub async fn serve_with(config: Config, opts: ServeOptions) -> anyhow::Result<()> {
     if !config.secure_cookies() {
         tracing::warn!("server.public_url is http:// (allow_insecure_http): cookies are not Secure — development only");
     }
     let _lock = acquire_data_dir_lock(&config.storage.data_dir)?;
     let db = open_database(&config).await?;
-    run_startup_recovery(&config).await?;
-
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let listener = bind_listener(config.server.bind).await?;
-    let metrics_task = match config.server.metrics_bind {
+    let bind = config.server.bind;
+    let metrics_bind = config.server.metrics_bind;
+    let shutdown_timeout = Duration::from_secs(config.server.shutdown_timeout_secs);
+    let state = AppState::new(config, db, opts.clock, shutdown_rx.clone(), opts.hooks).await?;
+    let recovery = run_startup_recovery(&state).await?;
+
+    let listener = bind_listener(bind).await?;
+    let metrics_task = match metrics_bind {
         Some(addr) => Some(start_metrics_listener(addr, shutdown_rx.clone()).await?),
         None => None,
     };
-    let shutdown_timeout = Duration::from_secs(config.server.shutdown_timeout_secs);
-    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let state = AppState::new(config, db, clock, shutdown_rx.clone())?;
     tracing::info!(
         bind = %listener.local_addr()?,
         public_url = %state.config().server.public_url.as_ref().map(|u| u.as_str()).unwrap_or_default(),
         data_dir = %state.config().storage.data_dir.display(),
         "tagdrive listening"
     );
-    spawn_background_tasks(&state);
+    spawn_background_tasks(&state, recovery);
+    let router = build_router_with(state, opts.extra_routes);
 
     let mut graceful_rx = shutdown_rx.clone();
     let server = tokio::spawn(
-        axum::serve(listener, build_router(state))
+        axum::serve(listener, router)
             .with_graceful_shutdown(async move { wait_for(&mut graceful_rx).await })
             .into_future(),
     );
@@ -304,6 +352,17 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     }
     tracing::info!("tagdrive stopped");
     result
+}
+
+/// Multi-threaded runtime sized for the RSS budget (§3.13): `min(cpus, 4)` workers, 16 blocking threads.
+pub fn build_runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(cpus.min(4))
+        .max_blocking_threads(16)
+        .thread_name("tagdrive-worker")
+        .enable_all()
+        .build()
 }
 
 #[cfg(test)]

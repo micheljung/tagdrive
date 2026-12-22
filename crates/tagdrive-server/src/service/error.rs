@@ -55,6 +55,54 @@ pub enum ServiceError {
     /// Semantically invalid input. 422 `invalid_request`.
     #[error("{0}")]
     InvalidRequest(String),
+    /// Manifest references blocks the caller does not possess. 409 `missing_blocks`.
+    #[error("blocks are missing; upload them and retry")]
+    MissingBlocks { hashes: Vec<String> },
+    /// Manifest entry size differs from the stored block size. 422 `manifest_size_mismatch`.
+    #[error("manifest entry size does not match the stored block")]
+    ManifestSizeMismatch { hash: String },
+    /// Declared size differs from the sum of the block sizes / received bytes. 422 `size_mismatch`.
+    #[error("declared size does not match the content")]
+    SizeMismatch,
+    /// Block body does not hash to the requested hash or has the wrong length. 422 `hash_mismatch`.
+    #[error("block content does not match its hash or length")]
+    HashMismatch,
+    /// `base_revision_id` is not the current revision. 409 `revision_conflict`.
+    #[error("the file was changed since the base revision")]
+    RevisionConflict { current_revision_id: Option<String> },
+    /// Commit/reservation would exceed the user's quota. 507 `quota_exceeded`.
+    #[error("storage quota exceeded")]
+    QuotaExceeded,
+    /// Target is a folder. 409 `not_a_file`.
+    #[error("target is not a file")]
+    NotAFile,
+    /// Another request is using this upload session. 409 `upload_busy`.
+    #[error("upload session is busy")]
+    UploadBusy,
+    /// Session is not accepting data (any state but `receiving`). 409 `upload_not_receiving`.
+    #[error("upload session is not receiving data")]
+    UploadNotReceiving { status: String },
+    /// Session is being processed. 409 `upload_processing`.
+    #[error("upload session is being processed")]
+    UploadProcessing,
+    /// `Upload-Offset` differs from the durable offset. 409 `offset_mismatch`.
+    #[error("upload offset does not match the received byte count")]
+    OffsetMismatch { received_bytes: i64 },
+    /// `complete` before all declared bytes arrived. 409 `upload_incomplete`.
+    #[error("upload is incomplete")]
+    UploadIncomplete { received_bytes: i64 },
+    /// Too many active upload sessions. 429 `too_many_uploads`.
+    #[error("too many active upload sessions")]
+    TooManyUploads,
+    /// Body larger than allowed. 413 `payload_too_large`.
+    #[error("{0}")]
+    PayloadTooLarge(String),
+    /// Required `Content-Length` missing. 411 `length_required`.
+    #[error("Content-Length is required")]
+    LengthRequired,
+    /// Injected by a test hook (`test-hooks` builds only). 500 `injected_fault`.
+    #[error("injected fault at {0}")]
+    InjectedFault(&'static str),
     #[error("database error: {0}")]
     Db(tagdrive_db::Error),
     #[error("internal error: {0}")]
@@ -92,6 +140,22 @@ impl ServiceError {
             Self::InvalidCursor => "invalid_cursor",
             Self::CursorExpired => "cursor_expired",
             Self::InvalidRequest(_) => "invalid_request",
+            Self::MissingBlocks { .. } => "missing_blocks",
+            Self::ManifestSizeMismatch { .. } => "manifest_size_mismatch",
+            Self::SizeMismatch => "size_mismatch",
+            Self::HashMismatch => "hash_mismatch",
+            Self::RevisionConflict { .. } => "revision_conflict",
+            Self::QuotaExceeded => "quota_exceeded",
+            Self::NotAFile => "not_a_file",
+            Self::UploadBusy => "upload_busy",
+            Self::UploadNotReceiving { .. } => "upload_not_receiving",
+            Self::UploadProcessing => "upload_processing",
+            Self::OffsetMismatch { .. } => "offset_mismatch",
+            Self::UploadIncomplete { .. } => "upload_incomplete",
+            Self::TooManyUploads => "too_many_uploads",
+            Self::PayloadTooLarge(_) => "payload_too_large",
+            Self::LengthRequired => "length_required",
+            Self::InjectedFault(_) => "injected_fault",
             Self::Db(_) | Self::Internal(_) => "internal",
         }
     }
@@ -99,9 +163,25 @@ impl ServiceError {
     pub fn status(&self) -> StatusCode {
         match self {
             Self::NotFound => StatusCode::NOT_FOUND,
-            Self::InvalidName(_) | Self::IdempotencyKeyReused | Self::InvalidRequest(_) => {
-                StatusCode::UNPROCESSABLE_ENTITY
-            }
+            Self::InvalidName(_)
+            | Self::IdempotencyKeyReused
+            | Self::InvalidRequest(_)
+            | Self::ManifestSizeMismatch { .. }
+            | Self::SizeMismatch
+            | Self::HashMismatch => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::MissingBlocks { .. }
+            | Self::RevisionConflict { .. }
+            | Self::NotAFile
+            | Self::UploadBusy
+            | Self::UploadNotReceiving { .. }
+            | Self::UploadProcessing
+            | Self::OffsetMismatch { .. }
+            | Self::UploadIncomplete { .. } => StatusCode::CONFLICT,
+            Self::QuotaExceeded => StatusCode::INSUFFICIENT_STORAGE,
+            Self::TooManyUploads => StatusCode::TOO_MANY_REQUESTS,
+            Self::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::LengthRequired => StatusCode::LENGTH_REQUIRED,
+            Self::InjectedFault(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Self::NameConflict { .. }
             | Self::ParentTrashed
             | Self::NodeTrashed
@@ -134,6 +214,16 @@ impl From<ServiceError> for ApiError {
             }
             ServiceError::PreconditionFailed { current_version } => {
                 Some(json!({ "current_version": current_version }))
+            }
+            ServiceError::MissingBlocks { hashes } => Some(json!({ "hashes": hashes })),
+            ServiceError::ManifestSizeMismatch { hash } => Some(json!({ "hash": hash })),
+            ServiceError::RevisionConflict {
+                current_revision_id,
+            } => Some(json!({ "current_revision_id": current_revision_id })),
+            ServiceError::UploadNotReceiving { status } => Some(json!({ "status": status })),
+            ServiceError::OffsetMismatch { received_bytes }
+            | ServiceError::UploadIncomplete { received_bytes } => {
+                Some(json!({ "received_bytes": received_bytes }))
             }
             _ => None,
         };

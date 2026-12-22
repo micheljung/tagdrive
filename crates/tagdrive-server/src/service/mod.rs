@@ -9,11 +9,18 @@
 
 pub mod authz;
 pub mod changes;
+pub mod commit;
+pub mod download;
 pub mod drive;
 pub mod error;
+pub mod gc;
 pub mod idempotency;
+pub mod ingest;
 pub mod labels;
+pub mod quota;
+pub mod storage;
 pub mod trash;
+pub mod uploads;
 
 use std::str::FromStr;
 use std::sync::Arc;
@@ -32,6 +39,7 @@ use crate::state::NotifyRegistry;
 
 pub use error::{ServiceError, ServiceResult};
 pub use idempotency::{with_idempotency, IdempotencyKey, Idempotent};
+pub use storage::StorageService;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 

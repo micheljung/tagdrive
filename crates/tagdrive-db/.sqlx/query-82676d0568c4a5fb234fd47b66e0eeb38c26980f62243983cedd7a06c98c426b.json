@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT holder FROM block_leases WHERE holder <> 'direct' ORDER BY holder",
+  "describe": {
+    "columns": [
+      {
+        "name": "holder",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "block_leases",
+            "name": "holder"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "82676d0568c4a5fb234fd47b66e0eeb38c26980f62243983cedd7a06c98c426b"
+}

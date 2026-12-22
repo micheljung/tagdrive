@@ -24,3 +24,16 @@ tagdrive-core = { path = "crates/tagdrive-core" }
 tagdrive-blockstore = { path = "crates/tagdrive-blockstore" }
 tagdrive-db = { path = "crates/tagdrive-db" }
 tagdrive-testkit = { path = "crates/tagdrive-testkit" }
+
+# Hashing/chunking/test-data hot paths are optimized even in dev/test builds: integration tests move hundreds of MiB
+# through BLAKE3 and FastCDC, which are ~20x slower unoptimized.
+[profile.dev.package.blake3]
+opt-level = 3
+[profile.dev.package.fastcdc]
+opt-level = 3
+[profile.dev.package.tagdrive-core]
+opt-level = 3
+[profile.dev.package.rand_chacha]
+opt-level = 3
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3

@@ -45,6 +45,16 @@ pub async fn take(conn: &mut SqliteConnection, state: &str) -> Result<Option<Oid
     .await
 }
 
+/// Number of pending logins that have not expired at `now` (caps unauthenticated row growth).
+pub async fn count_pending(conn: &mut SqliteConnection, now: i64) -> Result<i64> {
+    sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "n!: i64" FROM oidc_logins WHERE expires_at > ?"#,
+        now
+    )
+    .fetch_one(conn)
+    .await
+}
+
 pub async fn delete_expired(conn: &mut SqliteConnection, now: i64) -> Result<u64> {
     let r = sqlx::query!("DELETE FROM oidc_logins WHERE expires_at <= ?", now)
         .execute(conn)

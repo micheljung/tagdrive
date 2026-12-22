@@ -9,7 +9,12 @@ pub mod auth;
 pub mod config;
 #[allow(dead_code)]
 pub mod error;
+pub mod hooks;
+pub mod limits;
+pub mod maintenance;
 pub mod service;
 #[allow(dead_code)]
 pub mod state;
 pub mod telemetry;
+#[cfg(feature = "test-hooks")]
+pub mod test_hooks;

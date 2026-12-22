@@ -13,6 +13,12 @@ description = "TagDrive test harness and mock identity provider."
 name = "tagdrive-mock-idp"
 path = "src/bin/tagdrive-mock-idp.rs"
 
+# `tagdrive serve` with test hooks (pause/fail/panic points, adjustable clock, `/__test/*` routes). The only crate
+# that enables tagdrive-server's `test-hooks` feature; release builds of `tagdrive` must use `-p tagdrive-server`.
+[[bin]]
+name = "tagdrive-test-server"
+path = "src/bin/tagdrive-test-server.rs"
+
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "form"] }
 base64 = "0.22"
@@ -24,8 +30,10 @@ reqwest = { version = "0.13", default-features = false, features = ["json"] }
 rsa = { version = "0.10", features = ["pkcs1v15"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tagdrive-core = { workspace = true, features = ["tokio"] }
+tagdrive-server = { path = "../tagdrive-server", features = ["test-hooks"] }
 tempfile = "3"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync", "fs", "io-util"] }
 url = "2"
 
 [dev-dependencies]

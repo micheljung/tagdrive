@@ -2,20 +2,28 @@
 //!
 //! - Discovery runs in the background at startup with exponential backoff; until it succeeds `/auth/login` answers
 //!   503 and `/readyz` reports not ready.
-//! - `GET /auth/login?return_to=`: relative `return_to` only (else `/`); random `state`, `nonce`, PKCE verifier and a
-//!   binding value set as the login cookie, whose SHA-256 is stored with the pending login (10 min).
-//! - `GET /auth/callback`: single-use `state` (`DELETE … RETURNING`), binding cookie must match, code exchange,
-//!   id_token validation (iss, aud, azp, exp, iat skew, nonce, alg ∈ RS256/ES256/EdDSA), optional userinfo with
-//!   `sub` equality before merging claims, JIT user upsert (default quota on creation), `is_admin` recomputed, new
-//!   session (any incoming session deleted), binding cookie cleared, 303 to `return_to`.
+//! - Discovered endpoints must be https:// (http:// only in the development mode, see
+//!   [`Config::insecure_idp_allowed`]); token, userinfo and JWKS endpoints must be on the issuer's host unless
+//!   `oidc.allow_cross_origin_endpoints`.
+//! - `GET /auth/login?return_to=`: relative, visible-ASCII `return_to` only (else `/`); random `state`, `nonce`, PKCE
+//!   verifier and a binding value set as the login cookie, whose SHA-256 is stored with the pending login (10 min).
+//!   At most `auth.max_pending_logins` unexpired pending logins exist; beyond that 503 `login_busy`.
+//! - `GET /auth/callback`: `state` format checked before any DB access, single-use `state` (`DELETE … RETURNING`),
+//!   binding cookie must match, code exchange, id_token validation (iss, aud, azp, exp, nbf, iat skew, nonce,
+//!   alg ∈ RS256/ES256/EdDSA), optional userinfo with `sub` equality before merging claims, JIT user upsert (default
+//!   quota on creation), `is_admin` recomputed, new session (any incoming session deleted), 303 to `return_to`. The
+//!   binding cookie is cleared on success and on every error once the binding was verified.
 //! - `POST /auth/logout`: CSRF-checked; deletes the session and clears the cookie.
+//! - At most [`AUTH_CONCURRENCY`] `/auth/*` requests run at once; others wait up to [`AUTH_QUEUE_TIMEOUT`], then
+//!   get 503 `auth_busy`.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use anyhow::{bail, Context as _};
-use axum::extract::{Query, State};
+use axum::extract::{Query, Request, State};
 use axum::http::{header, HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
@@ -26,7 +34,7 @@ use jsonwebtoken::Validation;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use tagdrive_db::{oidc as logins, sessions, users};
-use tokio::sync::watch;
+use tokio::sync::{watch, Semaphore};
 use url::Url;
 
 use super::http::{basic_auth, HttpClient};
@@ -36,7 +44,14 @@ use crate::config::{Config, Secret};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-/// Allowed clock skew for `exp` and `iat` (seconds).
+/// Maximum number of concurrently processed `/auth/*` requests (each may hold the DB writer or wait on the IdP).
+pub const AUTH_CONCURRENCY: usize = 32;
+/// How long an `/auth/*` request waits for a free slot before 503 `auth_busy`.
+pub const AUTH_QUEUE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Length of a `state` value: base64url (no padding) of 32 random bytes.
+const STATE_LEN: usize = 43;
+
+/// Allowed clock skew for `exp`, `nbf` and `iat` (seconds).
 const CLOCK_SKEW_SECS: i64 = 60;
 /// Claims that come only from the id_token; userinfo never overrides them.
 const PROTOCOL_CLAIMS: [&str; 15] = [
@@ -89,6 +104,10 @@ pub struct Oidc {
     admin_claim: String,
     admin_value: String,
     jwks_min_refresh: Duration,
+    /// Accept http:// discovered endpoints (development mode).
+    insecure_http: bool,
+    /// Accept token/userinfo/JWKS endpoints on another host than the issuer.
+    allow_cross_origin_endpoints: bool,
     provider: OnceLock<Provider>,
 }
 
@@ -125,6 +144,8 @@ impl Oidc {
             admin_claim: config.oidc.admin_claim.clone(),
             admin_value: config.oidc.admin_value.clone(),
             jwks_min_refresh: Duration::from_secs(config.auth.jwks_refresh_min_secs),
+            insecure_http: config.insecure_idp_allowed(),
+            allow_cross_origin_endpoints: config.oidc.allow_cross_origin_endpoints,
             provider: OnceLock::new(),
         })
     }
@@ -162,6 +183,7 @@ impl Oidc {
                 self.issuer
             );
         }
+        check_endpoints(&meta, self.insecure_http, self.allow_cross_origin_endpoints)?;
         let jwks = Jwks::new(meta.jwks_uri, self.jwks_min_refresh);
         jwks.load(&self.http).await?;
         let _ = self.provider.set(Provider {
@@ -309,6 +331,7 @@ impl Oidc {
         v.set_issuer(&[&p.issuer]);
         v.set_audience(&[&self.client_id]);
         v.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
+        v.validate_nbf = true;
         v.leeway = CLOCK_SKEW_SECS.unsigned_abs();
         let mut claims = None;
         for key in &keys {
@@ -401,7 +424,50 @@ impl Oidc {
     }
 }
 
-/// `return_to` must be a relative path: starts with `/`, not `//`, no `\`, no control characters; else `/`.
+/// Discovered endpoints: https:// only (unless `insecure_http`, which also allows http://); token, userinfo and
+/// JWKS endpoints on the issuer's host unless `allow_cross_origin`.
+fn check_endpoints(
+    meta: &Metadata,
+    insecure_http: bool,
+    allow_cross_origin: bool,
+) -> anyhow::Result<()> {
+    let issuer = Url::parse(&meta.issuer).context("discovery issuer is not a URL")?;
+    let check = |name: &str, url: &Url, same_host: bool| -> anyhow::Result<()> {
+        match url.scheme() {
+            "https" => {}
+            "http" if insecure_http => {}
+            s => bail!("discovery {name} {url} uses scheme {s:?}; https:// is required"),
+        }
+        if same_host && !allow_cross_origin && url.host_str() != issuer.host_str() {
+            bail!(
+                "discovery {name} {url} is not on the issuer host {:?} (set oidc.allow_cross_origin_endpoints to allow)",
+                issuer.host_str().unwrap_or_default()
+            );
+        }
+        Ok(())
+    };
+    let parse = |name: &str, s: &str| {
+        Url::parse(s).with_context(|| format!("discovery {name} {s:?} is not a URL"))
+    };
+    check(
+        "authorization_endpoint",
+        &meta.authorization_endpoint,
+        false,
+    )?;
+    check(
+        "token_endpoint",
+        &parse("token_endpoint", &meta.token_endpoint)?,
+        true,
+    )?;
+    check("jwks_uri", &parse("jwks_uri", &meta.jwks_uri)?, true)?;
+    if let Some(u) = &meta.userinfo_endpoint {
+        check("userinfo_endpoint", &parse("userinfo_endpoint", u)?, true)?;
+    }
+    Ok(())
+}
+
+/// `return_to` must be a relative path: starts with `/`, not `//`, no `\`, visible ASCII only (0x21..=0x7e, so no
+/// spaces, control or non-ASCII characters); else `/`.
 pub fn sanitize_return_to(rt: Option<&str>) -> String {
     match rt {
         Some(p)
@@ -409,7 +475,7 @@ pub fn sanitize_return_to(rt: Option<&str>) -> String {
                 && !p.starts_with("//")
                 && !p.contains('\\')
                 && p.len() <= 2048
-                && !p.chars().any(char::is_control) =>
+                && p.bytes().all(|b| b.is_ascii_graphic()) =>
         {
             p.to_owned()
         }
@@ -418,10 +484,33 @@ pub fn sanitize_return_to(rt: Option<&str>) -> String {
 }
 
 pub fn router() -> Router<AppState> {
+    let slots = Arc::new(Semaphore::new(AUTH_CONCURRENCY));
     Router::new()
         .route("/auth/login", get(login))
         .route("/auth/callback", get(callback))
         .route("/auth/logout", post(logout))
+        .layer(middleware::from_fn(move |req: Request, next: Next| {
+            let slots = Arc::clone(&slots);
+            async move {
+                match tokio::time::timeout(AUTH_QUEUE_TIMEOUT, slots.acquire_owned()).await {
+                    Ok(Ok(_permit)) => next.run(req).await,
+                    _ => no_store(
+                        ApiError::service_unavailable(
+                            "auth_busy",
+                            "too many login requests; try again",
+                        )
+                        .into_response(),
+                    ),
+                }
+            }
+        }))
+}
+
+/// `state` as generated by `/auth/login`: 43 base64url characters.
+fn valid_state_format(s: &str) -> bool {
+    s.len() == STATE_LEN
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 fn no_store(mut resp: Response) -> Response {
@@ -467,7 +556,19 @@ async fn login(State(state): State<AppState>, Query(q): Query<LoginQuery>) -> Ap
         return_to,
         expires_at: now + LOGIN_TTL_SECS * 1000,
     };
+    let max_pending = i64::try_from(state.config().auth.max_pending_logins).unwrap_or(i64::MAX);
     let mut tx = state.db().begin_write().await.map_err(ApiError::internal)?;
+    let pending = logins::count_pending(&mut tx, now)
+        .await
+        .map_err(ApiError::internal)?;
+    if pending >= max_pending {
+        drop(tx);
+        tracing::warn!(pending, "pending login limit reached");
+        return Err(ApiError::service_unavailable(
+            "login_busy",
+            "too many logins in progress; try again later",
+        ));
+    }
     logins::insert(&mut tx, &row)
         .await
         .map_err(ApiError::internal)?;
@@ -510,11 +611,11 @@ async fn callback(
     let invalid_state =
         || ApiError::bad_request("invalid_state", "unknown or already used login state");
 
-    // 1. Single-use pending login.
+    // 1. Single-use pending login; malformed values never reach the database.
     let st = q
         .state
         .as_deref()
-        .filter(|s| !s.is_empty())
+        .filter(|s| valid_state_format(s))
         .ok_or_else(invalid_state)?;
     let mut tx = state.db().begin_write().await.map_err(ApiError::internal)?;
     let pending = logins::take(&mut tx, st)
@@ -537,6 +638,32 @@ async fn callback(
             "login binding cookie mismatch",
         ));
     }
+    // From here on the binding cookie belongs to the consumed login and is useless: clear it on errors too. (Not
+    // earlier: an unknown state or a mismatched cookie may come from a forged link while this browser's own
+    // pending login is still valid.)
+    match finish_login(&state, &headers, &q, p, &pending, now).await {
+        Ok(resp) => Ok(resp),
+        Err(e) => {
+            let mut resp = no_store(e.into_response());
+            resp.headers_mut()
+                .append(header::SET_COOKIE, cookies.clear(cookies.login));
+            Ok(resp)
+        }
+    }
+}
+
+/// Callback after the pending login was consumed and its binding verified.
+async fn finish_login(
+    state: &AppState,
+    headers: &HeaderMap,
+    q: &CallbackQuery,
+    p: &Provider,
+    pending: &logins::OidcLogin,
+    now: i64,
+) -> ApiResult<Response> {
+    let oidc = state.oidc();
+    let config = state.config();
+    let cookies = Cookies::for_config(config);
     if q.error.is_some() {
         return Err(ApiError::unauthorized(
             "login_denied",
@@ -597,7 +724,7 @@ async fn callback(
     )
     .await
     .map_err(ApiError::internal)?;
-    if let Some(old) = get_cookie(&headers, cookies.session) {
+    if let Some(old) = get_cookie(headers, cookies.session) {
         sessions::delete(&mut tx, &sha256(old.as_bytes()))
             .await
             .map_err(ApiError::internal)?;
@@ -664,10 +791,134 @@ mod tests {
             "",
             "javascript:alert(1)",
             "/a\nb",
+            "/a b",
+            "/caf\u{e9}",
+            "/\u{202e}gpj.exe",
+            "/a\u{7f}",
         ] {
             assert_eq!(sanitize_return_to(Some(bad)), "/", "{bad:?}");
         }
         assert_eq!(sanitize_return_to(None), "/");
+    }
+
+    #[test]
+    fn state_format() {
+        assert!(valid_state_format(&super::super::random_b64(32)));
+        assert!(valid_state_format(&"a-_Z9".repeat(9)[..43]));
+        for bad in [
+            "",
+            "x",
+            &"a".repeat(42),
+            &"a".repeat(44),
+            &format!("{}=", "a".repeat(42)),
+        ] {
+            assert!(!valid_state_format(bad), "{bad:?}");
+        }
+        assert!(!valid_state_format(&format!("{}+", "a".repeat(42))));
+        assert!(!valid_state_format(&format!("{}\u{e9}", "a".repeat(41))));
+    }
+
+    fn meta(issuer: &str, auth: &str, token: &str, jwks: &str, userinfo: Option<&str>) -> Metadata {
+        Metadata {
+            issuer: issuer.into(),
+            authorization_endpoint: auth.parse().unwrap(),
+            token_endpoint: token.into(),
+            userinfo_endpoint: userinfo.map(str::to_owned),
+            jwks_uri: jwks.into(),
+        }
+    }
+
+    #[test]
+    fn discovery_endpoints_must_be_https() {
+        let ok = meta(
+            "https://idp.example",
+            "https://login.example/authorize",
+            "https://idp.example/token",
+            "https://idp.example:8443/jwks",
+            Some("https://idp.example/userinfo"),
+        );
+        check_endpoints(&ok, false, false).unwrap();
+        let cases = [
+            (
+                "http://idp.example/authorize",
+                "https://idp.example/token",
+                "https://idp.example/jwks",
+                None,
+            ),
+            (
+                "https://idp.example/authorize",
+                "http://idp.example/token",
+                "https://idp.example/jwks",
+                None,
+            ),
+            (
+                "https://idp.example/authorize",
+                "https://idp.example/token",
+                "http://idp.example/jwks",
+                None,
+            ),
+            (
+                "https://idp.example/authorize",
+                "https://idp.example/token",
+                "https://idp.example/jwks",
+                Some("http://idp.example/userinfo"),
+            ),
+            (
+                "https://idp.example/authorize",
+                "ftp://idp.example/token",
+                "https://idp.example/jwks",
+                None,
+            ),
+        ];
+        for (a, t, j, u) in cases {
+            let m = meta("https://idp.example", a, t, j, u);
+            let err = check_endpoints(&m, false, false).unwrap_err().to_string();
+            assert!(err.contains("https:// is required"), "{err}");
+        }
+        // Development mode allows http:// (but never other schemes).
+        let (a, t, j, u) = cases[3];
+        check_endpoints(&meta("https://idp.example", a, t, j, u), true, false).unwrap();
+        let (a, t, j, u) = cases[4];
+        assert!(check_endpoints(&meta("https://idp.example", a, t, j, u), true, false).is_err());
+    }
+
+    #[test]
+    fn discovery_endpoints_must_share_issuer_host() {
+        let base = |t: &str, j: &str, u: Option<&str>| {
+            meta(
+                "https://idp.example/realms/x",
+                "https://idp.example/auth",
+                t,
+                j,
+                u,
+            )
+        };
+        for m in [
+            base(
+                "https://evil.example/token",
+                "https://idp.example/jwks",
+                None,
+            ),
+            base(
+                "https://idp.example/token",
+                "https://evil.example/jwks",
+                None,
+            ),
+            base(
+                "https://idp.example/token",
+                "https://idp.example/jwks",
+                Some("https://evil.example/userinfo"),
+            ),
+            base(
+                "https://sub.idp.example/token",
+                "https://idp.example/jwks",
+                None,
+            ),
+        ] {
+            let err = check_endpoints(&m, false, false).unwrap_err().to_string();
+            assert!(err.contains("allow_cross_origin_endpoints"), "{err}");
+            check_endpoints(&m, false, true).unwrap();
+        }
     }
 
     #[test]

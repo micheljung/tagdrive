@@ -85,3 +85,21 @@ pub async fn list_page(
     .fetch_all(conn)
     .await
 }
+
+/// fsck: hashes referenced by a manifest or a lease that have no `blocks` row (integrity error).
+pub async fn referenced_without_row(
+    conn: &mut SqliteConnection,
+    limit: i64,
+) -> Result<Vec<Vec<u8>>> {
+    sqlx::query_scalar!(
+        r#"SELECT hash AS "hash!: Vec<u8>" FROM (
+               SELECT block_hash AS hash FROM revision_blocks
+               UNION SELECT hash FROM block_leases
+           ) AS r
+           WHERE NOT EXISTS (SELECT 1 FROM blocks b WHERE b.hash = r.hash)
+           LIMIT ?"#,
+        limit
+    )
+    .fetch_all(conn)
+    .await
+}

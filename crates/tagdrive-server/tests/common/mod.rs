@@ -3,6 +3,9 @@
 
 #![allow(dead_code)] // each test binary uses a different subset
 
+pub mod drive;
+
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -43,6 +46,9 @@ pub struct TestServer {
     pub proc: ServerProcess,
     pub data: TempDir,
     extra: Vec<(String, String)>,
+    program: PathBuf,
+    metrics: Option<SocketAddr>,
+    addr: SocketAddr,
 }
 
 impl TestServer {
@@ -62,12 +68,47 @@ impl TestServer {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
-        let proc = spawn_server(&idp, data.path(), &extra).await;
+        let program = PathBuf::from(env!("CARGO_BIN_EXE_tagdrive"));
+        let addr = free_local_addr();
+        let proc = spawn_server(&program, addr, &idp, data.path(), &extra, None).await;
         Self {
             idp,
             proc,
             data,
             extra,
+            program,
+            metrics: None,
+            addr,
+        }
+    }
+
+    /// Like [`TestServer::start_with`] but runs `tagdrive-test-server` (test hooks, adjustable clock,
+    /// `/__test/*` routes) with a metrics listener. GC runs only on [`TestServer::maintenance`] unless `extra`
+    /// sets `GC__INTERVAL_MS`.
+    pub async fn start_hooked(extra: &[(&str, &str)]) -> Self {
+        let idp = MockIdp::start().await.expect("start mock IdP");
+        idp.add_persona(alice());
+        idp.add_persona(bob());
+        idp.set_user(bob());
+        let data = temp_dir();
+        let mut all: Vec<(String, String)> = vec![("GC__INTERVAL_SECS".into(), "3600".into())];
+        all.extend(
+            extra
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
+        );
+        let program = test_server_bin();
+        let metrics = Some(free_local_addr());
+        let addr = free_local_addr();
+        let proc = spawn_server(&program, addr, &idp, data.path(), &all, metrics).await;
+        Self {
+            idp,
+            proc,
+            data,
+            extra: all,
+            program,
+            metrics,
+            addr,
         }
     }
 
@@ -78,7 +119,29 @@ impl TestServer {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
-        self.proc = spawn_server(&self.idp, self.data.path(), &self.extra).await;
+        self.proc = spawn_server(
+            &self.program,
+            self.addr,
+            &self.idp,
+            self.data.path(),
+            &self.extra,
+            self.metrics,
+        )
+        .await;
+    }
+
+    /// SIGKILLs the server (crash) and starts it again with the same configuration.
+    pub async fn crash_restart(&mut self) {
+        let _ = self.proc.kill();
+        self.proc = spawn_server(
+            &self.program,
+            self.addr,
+            &self.idp,
+            self.data.path(),
+            &self.extra,
+            self.metrics,
+        )
+        .await;
     }
 
     pub fn url(&self, path: &str) -> String {
@@ -179,10 +242,27 @@ pub enum Bind<'a> {
     S(&'a str),
 }
 
-async fn spawn_server(idp: &MockIdp, data: &Path, extra: &[(String, String)]) -> ServerProcess {
-    let addr = free_local_addr();
+/// The `tagdrive-test-server` binary next to `tagdrive` (built by `cargo test --workspace`).
+pub fn test_server_bin() -> PathBuf {
+    let p = Path::new(env!("CARGO_BIN_EXE_tagdrive")).with_file_name("tagdrive-test-server");
+    assert!(
+        p.is_file(),
+        "{} not built: run `cargo test --workspace` or `cargo build -p tagdrive-testkit --bin tagdrive-test-server`",
+        p.display()
+    );
+    p
+}
+
+async fn spawn_server(
+    program: &Path,
+    addr: SocketAddr,
+    idp: &MockIdp,
+    data: &Path,
+    extra: &[(String, String)],
+    metrics: Option<SocketAddr>,
+) -> ServerProcess {
     let base = format!("http://{addr}");
-    let mut b = ServerProcess::builder(env!("CARGO_BIN_EXE_tagdrive"))
+    let mut b = ServerProcess::builder(program)
         .base_url(&base)
         .env("RUST_LOG", "info,tagdrive_server=debug")
         .env("TAGDRIVE_SERVER__BIND", addr.to_string())
@@ -193,6 +273,9 @@ async fn spawn_server(idp: &MockIdp, data: &Path, extra: &[(String, String)]) ->
         .env("TAGDRIVE_OIDC__ISSUER", idp.issuer())
         .env("TAGDRIVE_OIDC__CLIENT_ID", idp.client_id())
         .env("TAGDRIVE_OIDC__CLIENT_SECRET", idp.client_secret());
+    if let Some(m) = metrics {
+        b = b.env("TAGDRIVE_SERVER__METRICS_BIND", m.to_string());
+    }
     for (k, v) in extra {
         b = b.env(format!("TAGDRIVE_{k}"), v);
     }

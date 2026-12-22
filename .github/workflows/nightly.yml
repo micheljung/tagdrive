@@ -50,3 +50,15 @@ jobs:
         run: cargo test -p tagdrive-server --test keycloak -- --nocapture
       - if: failure()
         run: docker logs keycloak
+
+  # AC5 transfer memory (non-blocking until M7).
+  rss-heavy:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo xtask rss transfer-2g

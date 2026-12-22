@@ -112,6 +112,11 @@ async fn ac12_oidc_rejects_tampered() {
             set_cookie_value(r.headers(), SESSION_COOKIE).is_none(),
             "{t:?}"
         );
+        assert_eq!(
+            set_cookie_value(r.headers(), LOGIN_COOKIE).as_deref(),
+            Some(""),
+            "binding cookie cleared on error: {t:?}"
+        );
         expect_error(r, StatusCode::UNAUTHORIZED, "invalid_id_token").await;
         let me = b.client.get(srv.url("/api/v1/me")).send().await.unwrap();
         assert_eq!(me.status(), StatusCode::UNAUTHORIZED, "{t:?}");
@@ -158,6 +163,11 @@ async fn ac12_oidc_rejects_tampered() {
     srv.idp.set_deny_authorization(true);
     let b = Browser::new();
     let r = b.login(&srv, "/auth/login").await;
+    assert_eq!(
+        set_cookie_value(r.headers(), LOGIN_COOKIE).as_deref(),
+        Some(""),
+        "binding cookie cleared on error"
+    );
     expect_error(r, StatusCode::UNAUTHORIZED, "login_denied").await;
 }
 
@@ -187,6 +197,10 @@ async fn ac12_callback_without_binding_cookie_rejected() {
     let victim = Browser::new();
     victim.start_login(&srv, "/auth/login").await;
     let r = victim.client.get(&attacker_cb).send().await.unwrap();
+    assert!(
+        set_cookie_value(r.headers(), LOGIN_COOKIE).is_none(),
+        "the victim's own pending login stays usable"
+    );
     expect_error(r, StatusCode::BAD_REQUEST, "binding_mismatch").await;
     assert_eq!(
         srv.scalar_i64("SELECT COUNT(*) FROM sessions", &[]).await,
@@ -202,6 +216,9 @@ async fn ac12_return_to_external_rejected() {
         ("%2F%2Fevil.example", "/"),
         ("%2F%5Cevil.example", "/"),
         ("evil", "/"),
+        ("%2Fcaf%C3%A9", "/"),
+        ("%2Fa%20b", "/"),
+        ("%2Fa%7Fb", "/"),
         ("%2Flabels%2Fwork", "/labels/work"),
     ] {
         let b = Browser::new();
@@ -820,4 +837,97 @@ async fn ac_auth_jwks_refresh_rate_limited() {
     let r = Browser::new().login(&srv, "/auth/login").await;
     expect_error(r, StatusCode::UNAUTHORIZED, "invalid_id_token").await;
     assert_eq!(srv.idp.jwks_fetch_count(), initial + 2);
+}
+
+#[tokio::test]
+async fn ac_auth_malformed_state_rejected_without_db_access() {
+    let srv = TestServer::start().await;
+    // A pending login whose state does not have the generated format: a callback naming it must be rejected before
+    // the single-use `DELETE … RETURNING`, so the row survives.
+    let far = now_ms() + HOUR_MS;
+    for st in ["short", &"a".repeat(44), &format!("{}+", "a".repeat(42))] {
+        srv.exec(
+            "INSERT INTO oidc_logins (state, binding_hash, pkce_verifier, nonce, return_to, expires_at)
+             VALUES (?, x'00', 'v', 'n', '/', ?)",
+            &[Bind::S(st), Bind::I(far)],
+        )
+        .await;
+        let r = plain()
+            .get(srv.url(&format!(
+                "/auth/callback?state={}&code=abc",
+                st.replace('+', "%2B")
+            )))
+            .send()
+            .await
+            .unwrap();
+        expect_error(r, StatusCode::BAD_REQUEST, "invalid_state").await;
+        assert_eq!(
+            srv.scalar_i64(
+                "SELECT COUNT(*) FROM oidc_logins WHERE state = ?",
+                &[Bind::S(st)]
+            )
+            .await,
+            1,
+            "{st:?} reached the database"
+        );
+    }
+    assert_eq!(srv.idp.token_request_count(), 0);
+}
+
+#[tokio::test]
+async fn ac_auth_pending_login_cap() {
+    let srv = TestServer::start_with(&[("AUTH__MAX_PENDING_LOGINS", "2")]).await;
+    let a = Browser::new();
+    let auth_a = a.start_login(&srv, "/auth/login").await;
+    Browser::new().start_login(&srv, "/auth/login").await;
+    let r = plain().get(srv.url("/auth/login")).send().await.unwrap();
+    assert!(set_cookie_value(r.headers(), LOGIN_COOKIE).is_none());
+    expect_error(r, StatusCode::SERVICE_UNAVAILABLE, "login_busy").await;
+    assert_eq!(
+        srv.scalar_i64("SELECT COUNT(*) FROM oidc_logins", &[])
+            .await,
+        2
+    );
+
+    // Completing a login frees its slot.
+    let cb = a.authorize(&auth_a).await;
+    let r = a.client.get(cb).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::SEE_OTHER);
+    Browser::new().start_login(&srv, "/auth/login").await;
+    expect_error(
+        plain().get(srv.url("/auth/login")).send().await.unwrap(),
+        StatusCode::SERVICE_UNAVAILABLE,
+        "login_busy",
+    )
+    .await;
+
+    // Expired pending logins do not count, even before cleanup removes them.
+    srv.exec(
+        "UPDATE oidc_logins SET expires_at = ?",
+        &[Bind::I(now_ms() - 1)],
+    )
+    .await;
+    Browser::new().start_login(&srv, "/auth/login").await;
+    Browser::new().start_login(&srv, "/auth/login").await;
+}
+
+#[tokio::test]
+async fn ac_auth_id_token_not_yet_valid_rejected() {
+    let srv = TestServer::start().await;
+    let now = now_ms() / 1000;
+    srv.idp.set_user(bob().with_claim("nbf", json!(now + 3600)));
+    let b = Browser::new();
+    let r = b.login(&srv, "/auth/login").await;
+    assert!(set_cookie_value(r.headers(), SESSION_COOKIE).is_none());
+    assert_eq!(
+        set_cookie_value(r.headers(), LOGIN_COOKIE).as_deref(),
+        Some(""),
+        "binding cookie cleared on error"
+    );
+    expect_error(r, StatusCode::UNAUTHORIZED, "invalid_id_token").await;
+    assert_eq!(srv.scalar_i64("SELECT COUNT(*) FROM users", &[]).await, 0);
+
+    // Within the clock-skew leeway it is accepted.
+    srv.idp.set_user(bob().with_claim("nbf", json!(now + 30)));
+    srv.login_as("bob").await;
 }

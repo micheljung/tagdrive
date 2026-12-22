@@ -140,15 +140,77 @@ fn insecure_http_public_url_rejected_without_opt_in() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("allow_insecure_http"));
 }
 
-#[test]
-fn admin_fsck_not_yet_available() {
+fn fsck(s: &Setup, repair: bool) -> (Option<i32>, String) {
+    let mut cmd = Command::new(BIN);
+    cmd.arg("--config").arg(&s.config).args(["admin", "fsck"]);
+    if repair {
+        cmd.arg("--repair");
+    }
+    let out = cmd.output().unwrap();
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
+#[tokio::test]
+async fn admin_fsck_reports_repairs_and_flags_integrity_errors() {
     let s = setup();
+    let data = s.dir.path().join("data");
+    // Fresh data dir: clean.
+    assert_eq!(fsck(&s, false).0, Some(0));
+    // An orphan block file and a leftover tmp file: fixable issues (exit 3), repaired with --repair.
+    let hex = tagdrive_core::BlockHash::of(b"orphan").to_hex();
+    let dir = data.join("blocks").join(&hex[0..2]).join(&hex[2..4]);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(&hex), b"orphan").unwrap();
+    std::fs::create_dir_all(data.join("blocks").join(".tmp")).unwrap();
+    std::fs::write(data.join("blocks").join(".tmp").join("x"), b"tmp").unwrap();
+    let (code, out) = fsck(&s, false);
+    assert_eq!(code, Some(3), "{out}");
+    assert!(
+        out.contains("orphan block file") && out.contains("leftover tmp file"),
+        "{out}"
+    );
+    assert_eq!(fsck(&s, true).0, Some(0));
+    assert!(!dir.join(&hex).exists());
+    assert_eq!(fsck(&s, false).0, Some(0));
+    // A lease referencing a block that has no row: integrity error (exit 1), never "repaired".
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(data.join("tagdrive.db")))
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO users (id, issuer, subject, quota_bytes, created_at) VALUES ('u', 'i', 's', 1, 0)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO block_leases (id, user_id, hash, holder, size, charged, expires_at)
+         VALUES ('l', 'u', ?, 'direct', 6, 0, 0)",
+    )
+    .bind(tagdrive_core::BlockHash::of(b"gone").as_bytes().to_vec())
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+    let (code, out) = fsck(&s, true);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains("INTEGRITY ERROR"), "{out}");
+}
+
+#[tokio::test]
+async fn admin_fsck_refuses_while_server_runs() {
+    let idp = MockIdp::start().await.unwrap();
+    let s = setup_with_issuer(idp.issuer());
+    let _srv = spawn(&s.config, &s.base_url).await.unwrap();
     let out = Command::new(BIN)
         .arg("--config")
         .arg(&s.config)
-        .args(["admin", "fsck", "--repair"])
+        .args(["admin", "fsck"])
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("fsck not yet available"));
+    assert_ne!(out.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("locked by another tagdrive process"));
 }

@@ -63,7 +63,7 @@ fn main() -> ExitCode {
     }
     telemetry::init(&config.log);
 
-    let runtime = match build_runtime() {
+    let runtime = match app::build_runtime() {
         Ok(rt) => rt,
         Err(e) => {
             eprintln!("tagdrive: cannot start runtime: {e}");
@@ -86,15 +86,4 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-/// Multi-threaded runtime sized for the RSS budget (§3.13): `min(cpus, 4)` workers, 16 blocking threads.
-fn build_runtime() -> std::io::Result<tokio::runtime::Runtime> {
-    let cpus = std::thread::available_parallelism().map_or(1, usize::from);
-    tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(cpus.min(4))
-        .max_blocking_threads(16)
-        .thread_name("tagdrive-worker")
-        .enable_all()
-        .build()
 }

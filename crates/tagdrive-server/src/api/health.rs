@@ -16,14 +16,17 @@ pub async fn healthz() -> Json<Value> {
 
 /// Ready to serve traffic: data dir writable. Low free space (`storage.min_free_bytes`) is reported as a warning but
 /// does not fail readiness (downloads and deletes — which free space — must keep working).
-/// Also requires OIDC discovery to have succeeded. Later milestones add: block dir writable (M4a).
+/// Also requires OIDC discovery to have succeeded and the block directory to be writable.
 pub async fn readyz(State(state): State<AppState>) -> ApiResult<Json<Value>> {
     let data_dir = state.config().storage.data_dir.clone();
     let min_free = state.config().storage.min_free_bytes;
-    let (writable, free) =
-        tokio::task::spawn_blocking(move || (probe_writable(&data_dir), free_bytes(&data_dir)))
-            .await
-            .map_err(ApiError::internal)?;
+    let (writable, free) = tokio::task::spawn_blocking(move || {
+        let writable =
+            probe_writable(&data_dir).and_then(|()| probe_writable(&data_dir.join("blocks")));
+        (writable, free_bytes(&data_dir))
+    })
+    .await
+    .map_err(ApiError::internal)?;
 
     if !state.oidc().is_ready() {
         return Err(ApiError::service_unavailable(
@@ -35,7 +38,7 @@ pub async fn readyz(State(state): State<AppState>) -> ApiResult<Json<Value>> {
         tracing::warn!(error = %e, "readiness: data dir not writable");
         return Err(ApiError::service_unavailable(
             "not_ready",
-            "data directory is not writable",
+            "data or block directory is not writable",
         ));
     }
     let mut warnings = Vec::new();

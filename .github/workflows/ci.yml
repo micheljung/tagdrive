@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
@@ -30,6 +31,15 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: scripts/check-license.sh
+      - run: scripts/check-no-buffering.sh
+      - name: test-hooks absent from the release feature graph
+        run: |
+          # The `test-hooks` feature is enabled only by tagdrive-testkit's test server (a dev-dependency of
+          # tagdrive-server); a release build of `-p tagdrive-server` must not see it.
+          if cargo tree -p tagdrive-server -e normal,build,features | grep -F 'feature "test-hooks"'; then
+            echo "tagdrive-server release build enables test-hooks" >&2
+            exit 1
+          fi
       - name: Cache sqlx-cli
         id: sqlx-cli-cache
         uses: actions/cache@v4
@@ -70,3 +80,23 @@ jobs:
           toolchain: 1.100.0
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask rss idle
+      - name: release binary has no test routes
+        run: |
+          if grep -qaF '/__test/maintenance' target/release/tagdrive; then
+            echo "release tagdrive binary contains test hooks" >&2
+            exit 1
+          fi
+
+  # AC5 transfer memory (non-blocking until M7): 2 GiB through the block protocol and an upload session, full and
+  # range download, VmHWM < 100 MB. Runs on main and on PRs labelled `heavy-ci` (nightly runs it too).
+  rss-heavy:
+    if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'heavy-ci')
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo xtask rss transfer-2g

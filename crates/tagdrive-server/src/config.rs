@@ -105,6 +105,11 @@ pub struct OidcConfig {
     pub admin_value: String,
     /// Fetch userinfo after the token exchange and merge its claims (sub must match).
     pub use_userinfo: bool,
+    /// Accept a discovery document whose `token_endpoint`, `userinfo_endpoint` or `jwks_uri` is on a different host
+    /// than `issuer`. Off by default: a tampered or misconfigured discovery document could otherwise send the client
+    /// secret, authorization codes and access tokens to (or take signing keys from) a foreign host. Enable only for
+    /// providers that really serve these endpoints from another host.
+    pub allow_cross_origin_endpoints: bool,
 }
 
 impl Default for OidcConfig {
@@ -117,6 +122,7 @@ impl Default for OidcConfig {
             admin_claim: "groups".into(),
             admin_value: "tagdrive-admins".into(),
             use_userinfo: true,
+            allow_cross_origin_endpoints: false,
         }
     }
 }
@@ -133,7 +139,13 @@ pub struct AuthConfig {
     pub max_offline_days: u64,
     /// Minimum interval between JWKS refreshes triggered by an unknown `kid`.
     pub jwks_refresh_min_secs: u64,
+    /// Maximum number of unexpired pending logins (`/auth/login` without a completed callback). Further logins get
+    /// 503 `login_busy` until older ones expire, bounding unauthenticated database writes.
+    pub max_pending_logins: u64,
 }
+
+/// Default for [`AuthConfig::max_pending_logins`].
+pub const MAX_PENDING_LOGINS: u64 = 10_000;
 
 impl Default for AuthConfig {
     fn default() -> Self {
@@ -144,6 +156,7 @@ impl Default for AuthConfig {
             pat_default_days: 90,
             max_offline_days: 30,
             jwks_refresh_min_secs: 60,
+            max_pending_logins: MAX_PENDING_LOGINS,
         }
     }
 }
@@ -183,6 +196,8 @@ impl Default for UploadConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct GcConfig {
     pub interval_secs: u64,
+    /// Overrides `interval_secs` with millisecond resolution (tests run the GC every 50 ms).
+    pub interval_ms: Option<u64>,
     pub grace_secs: u64,
     /// Lifetime of a block lease granted by a direct PUT.
     pub lease_ttl_secs: u64,
@@ -192,6 +207,7 @@ impl Default for GcConfig {
     fn default() -> Self {
         Self {
             interval_secs: 600,
+            interval_ms: None,
             grace_secs: 3600,
             lease_ttl_secs: 6 * 3600,
         }
@@ -202,6 +218,16 @@ impl Default for GcConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct DownloadConfig {
     pub manifest_page_rows: u32,
+}
+
+impl GcConfig {
+    /// Maintenance/GC loop period.
+    pub fn interval(&self) -> std::time::Duration {
+        match self.interval_ms {
+            Some(ms) => std::time::Duration::from_millis(ms.max(1)),
+            None => std::time::Duration::from_secs(self.interval_secs),
+        }
+    }
 }
 
 impl Default for DownloadConfig {
@@ -333,8 +359,9 @@ impl Config {
         if self.storage.data_dir.as_os_str().is_empty() {
             errs.push("storage.data_dir must not be empty".into());
         }
-        let positive: [(&str, u64); 15] = [
+        let positive: [(&str, u64); 16] = [
             ("auth.session_idle_hours", self.auth.session_idle_hours),
+            ("auth.max_pending_logins", self.auth.max_pending_logins),
             (
                 "auth.session_absolute_hours",
                 self.auth.session_absolute_hours,
@@ -397,9 +424,9 @@ impl Config {
         match &self.oidc.issuer {
             None => errs.push("oidc.issuer is required".into()),
             Some(u) if u.scheme() == "https" => {}
-            Some(u) if u.scheme() == "http" && self.server.allow_insecure_http => {}
+            Some(u) if u.scheme() == "http" && self.insecure_idp_allowed() => {}
             Some(_) => errs.push(
-                "oidc.issuer must be https:// (http:// only with server.allow_insecure_http)"
+                "oidc.issuer must be https:// (http:// only with server.allow_insecure_http and an http:// server.public_url)"
                     .into(),
             ),
         }
@@ -420,6 +447,17 @@ impl Config {
         } else {
             Err(ConfigError::Invalid(errs))
         }
+    }
+
+    /// Whether plain-http IdP URLs (issuer and discovered endpoints) are accepted: development mode only, i.e.
+    /// `server.allow_insecure_http` together with an `http://` public URL.
+    pub fn insecure_idp_allowed(&self) -> bool {
+        self.server.allow_insecure_http
+            && self
+                .server
+                .public_url
+                .as_ref()
+                .is_some_and(|u| u.scheme() == "http")
     }
 
     /// Whether cookies are `Secure` with the `__Host-` prefix (https public URL).
@@ -535,6 +573,38 @@ mod tests {
                 "{err}"
             );
             assert!(err.contains("oidc.issuer must be https://"), "{err}");
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn http_issuer_requires_insecure_mode_and_http_public_url() {
+        Jail::expect_with(|jail| {
+            jail.create_file("tagdrive.toml", MINIMAL)?;
+            jail.set_env("TAGDRIVE_OIDC__ISSUER", "http://idp.local");
+            jail.set_env("TAGDRIVE_SERVER__ALLOW_INSECURE_HTTP", "true");
+            // https public URL: http issuer still rejected.
+            let err = load_in(jail).validate_for_serve().unwrap_err().to_string();
+            assert!(err.contains("oidc.issuer must be https://"), "{err}");
+
+            jail.set_env("TAGDRIVE_SERVER__PUBLIC_URL", "http://localhost:8080");
+            let c = load_in(jail);
+            c.validate_for_serve().unwrap();
+            assert!(c.insecure_idp_allowed());
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn max_pending_logins_default_and_positive() {
+        Jail::expect_with(|jail| {
+            jail.create_file("tagdrive.toml", MINIMAL)?;
+            let c = load_in(jail);
+            assert_eq!(c.auth.max_pending_logins, MAX_PENDING_LOGINS);
+            assert!(!c.oidc.allow_cross_origin_endpoints);
+            jail.set_env("TAGDRIVE_AUTH__MAX_PENDING_LOGINS", "0");
+            let err = load_in(jail).validate().unwrap_err().to_string();
+            assert!(err.contains("auth.max_pending_logins must be > 0"), "{err}");
             Ok(())
         });
     }
