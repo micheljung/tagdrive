@@ -14,7 +14,8 @@ content-defined blocks.
 - **Folders + labels** — one parent folder per file or folder, many flat labels per item; label views with
   "all of" / "any of" filters.
 - **Web UI** (embedded in the binary) — browse, drag & drop uploads with progress and resume, labels, rename,
-  move, trash/restore, usage bar, admin page for users and quotas.
+  move, trash/restore, usage bar, admin page for users and quotas; follows the change feed, so changes from the
+  CLI or other browsers appear without a reload.
 - **Efficient storage** — FastCDC chunks (~1 MiB average) addressed by BLAKE3 and deduplicated across all users;
   editing 1 MiB of a large file transfers about 1 MiB.
 - **Sync-ready API** (`/api/v1`, OpenAPI in [docs/openapi.json](docs/openapi.json)) — missing-block delta

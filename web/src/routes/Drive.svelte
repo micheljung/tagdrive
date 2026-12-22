@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { api } from '../lib/api';
+  import { untrack } from 'svelte';
+  import { api, ApiError } from '../lib/api';
+  import { live } from '../lib/live.svelte';
   import { folderHref } from '../lib/router.svelte';
   import { toasts, uploads } from '../lib/stores.svelte';
   import type { NodeSnapshot } from '../lib/types';
@@ -19,11 +21,17 @@
   let newName = $state('');
   let picker: HTMLInputElement | undefined = $state();
   let seq = 0;
+  // Another client may trash this folder or an ancestor: GET still returns it, with `trashed_at` set.
+  const trashed = $derived(trail.some((t) => t.trashed_at !== null) || (current?.trashed_at ?? null) !== null);
 
-  async function load(id: string | null) {
+  /** `quiet`: background refetch (live refresh) — keep the shown list, no loading state. */
+  async function load(id: string | null, quiet = false) {
+    if (quiet && loading) quiet = false; // taking over a normal load: keep its loading/error handling
     const mine = ++seq;
-    loading = true;
-    failed = null;
+    if (!quiet) {
+      loading = true;
+      failed = null;
+    }
     try {
       const node = id ? await api.node(id) : await api.root();
       const [path, kids] = await Promise.all([id ? api.path(node.id) : Promise.resolve([node]), api.children(node.id)]);
@@ -31,9 +39,11 @@
       current = node;
       trail = path;
       nodes = kids;
+      failed = null;
     } catch (e) {
       if (mine !== seq) return;
-      failed = e instanceof Error ? e.message : String(e);
+      if (!quiet) failed = e instanceof Error ? e.message : String(e);
+      else if (e instanceof ApiError && e.status === 404) failed = 'This folder no longer exists.';
     } finally {
       if (mine === seq) loading = false;
     }
@@ -55,13 +65,27 @@
     }
   });
 
+  // Refetch quietly when the change feed reports something.
+  let lastLive = live.version;
+  $effect(() => {
+    const v = live.version;
+    if (v !== lastLive) {
+      lastLive = v;
+      untrack(() => void load(folder, true));
+    }
+  });
+
   async function createFolder(e: Event) {
     e.preventDefault();
     const name = newName.trim();
     if (!name || !current) return;
+    const at = current;
     try {
-      const f = await api.createFolder(current.id, name);
-      nodes = [...nodes, f];
+      const f = await api.createFolder(at.id, name);
+      if (current === at && !loading) {
+        seq++; // an older in-flight quiet load would drop the new folder
+        nodes = [...nodes, f];
+      }
       newOpen = false;
       newName = '';
     } catch (err) {
@@ -70,7 +94,7 @@
   }
 
   function addFiles(list: FileList | null | undefined) {
-    if (!list || list.length === 0 || !current) return;
+    if (!list || list.length === 0 || !current || trashed) return;
     uploads.add(Array.from(list), current.id);
   }
 
@@ -117,10 +141,10 @@
       {/each}
     </nav>
     <span class="spacer"></span>
-    <button type="button" class="btn" onclick={() => (newOpen = true)} disabled={!current}>
+    <button type="button" class="btn" onclick={() => (newOpen = true)} disabled={!current || trashed}>
       <Icon name="folderPlus" size={17} /> New folder
     </button>
-    <button type="button" class="btn primary" onclick={() => picker?.click()} disabled={!current}>
+    <button type="button" class="btn primary" onclick={() => picker?.click()} disabled={!current || trashed}>
       <Icon name="upload" size={17} /> Upload
     </button>
     <input
@@ -139,6 +163,10 @@
   <div class="card list">
     {#if failed}
       <div class="empty"><Icon name="alert" size={28} /><strong>Couldn’t load this folder</strong>{failed}</div>
+    {:else if trashed}
+      <div class="empty" data-testid="folder-trashed">
+        <Icon name="trash" size={28} /><strong>This folder is in the trash</strong><a href="/">Back to My Drive</a>
+      </div>
     {:else if loading && nodes.length === 0}
       <div class="empty">Loading…</div>
     {:else}

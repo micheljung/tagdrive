@@ -50,7 +50,8 @@ in-flight requests for up to `server.shutdown_timeout_secs`.
 - **Download:** streams the revision snapshotted at request start block by block, with ranges; superseded revisions
   survive `gc.grace` for in-flight downloads. Delta clients use the manifest + `GET /blocks/{hash}`.
 - **Change feed:** per-user sequence written in the mutating transaction; long-poll via an in-process notifier.
-  Clients resync with cursor → `/tree` → replay.
+  Clients resync with cursor → `/tree` → replay. The web UI long-polls the feed while its tab is visible and
+  refetches the shown listing (debounced) instead of keeping a local model; `410`/`400` take a fresh cursor.
 - **GC:** mutations only enqueue *candidate* hashes; the sweeper deletes a block row (and then its file) only if no
   revision references it and no lease holds it, re-checked under the block's hash lock. A missed enqueue leaks
   space (repaired by `fsck`) but never deletes live data.

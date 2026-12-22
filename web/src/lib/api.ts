@@ -2,6 +2,7 @@
 
 import type {
   AdminUserPage,
+  ChangesPage,
   AdminUserView,
   CreatedToken,
   Items,
@@ -194,6 +195,11 @@ export const api = {
   createToken: (name: string, expires_in_days?: number) =>
     request<CreatedToken>('POST', '/tokens', { json: { name, expires_in_days } }),
   revokeToken: (id: string) => request<void>('DELETE', `/tokens/${enc(id)}`),
+
+  changesCursor: async (signal?: AbortSignal) =>
+    (await request<{ cursor: string }>('GET', '/changes/cursor', { signal })).cursor,
+  changes: (cursor: string, wait: number, signal?: AbortSignal) =>
+    request<ChangesPage>('GET', '/changes', { query: { cursor, wait }, signal }),
 
   adminUsers: async () => {
     const out: AdminUserView[] = [];

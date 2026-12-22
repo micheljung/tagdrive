@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { api } from '../lib/api';
   import { bytes, fullDate, when } from '../lib/format';
+  import { live } from '../lib/live.svelte';
   import { session, toasts } from '../lib/stores.svelte';
   import type { NodeSnapshot } from '../lib/types';
   import Icon from '../components/Icon.svelte';
@@ -12,23 +14,44 @@
   let purging = $state<NodeSnapshot | null>(null);
   let purgeOpen = $state(false);
 
-  async function load() {
-    loading = true;
+  let seq = 0;
+
+  async function load(quiet = false) {
+    if (quiet && loading) quiet = false; // taking over a normal load: keep its loading/error handling
+    const mine = ++seq;
+    if (!quiet) loading = true;
     try {
-      items = await api.trash();
+      const out = await api.trash();
+      if (mine === seq) items = out;
     } catch (e) {
-      toasts.error(e);
+      if (mine === seq && !quiet) toasts.error(e);
     } finally {
-      loading = false;
+      if (mine === seq) loading = false;
     }
   }
   $effect(() => {
     void load();
   });
 
+  // A load started before a local mutation would bring the mutated item back.
+  function discardLoads() {
+    seq++;
+    loading = false;
+  }
+
+  let lastLive = live.version;
+  $effect(() => {
+    const v = live.version;
+    if (v !== lastLive) {
+      lastLive = v;
+      untrack(() => void load(true));
+    }
+  });
+
   async function restore(n: NodeSnapshot) {
     try {
       const r = await api.restore(n.id);
+      discardLoads();
       items = items.filter((x) => x.id !== n.id);
       toasts.push(r.name !== n.name ? `Restored as “${r.name}”` : `“${n.name}” restored`);
     } catch (e) {
@@ -42,6 +65,7 @@
     if (!n) return;
     try {
       await api.purge(n.id);
+      discardLoads();
       items = items.filter((x) => x.id !== n.id);
       toasts.push(`“${n.name}” deleted forever`);
       void session.refresh();
@@ -54,6 +78,7 @@
     confirmEmpty = false;
     try {
       const r = await api.emptyTrash();
+      discardLoads();
       items = [];
       toasts.push(`Trash emptied (${r.deleted} item${r.deleted === 1 ? '' : 's'})`);
       void session.refresh();

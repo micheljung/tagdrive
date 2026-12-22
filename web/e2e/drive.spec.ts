@@ -168,3 +168,33 @@ test('upload resumes at the durable offset after a network error', async ({ page
   await rowAction(page, 'big.bin', 'Move to trash');
   await page.request.delete('/api/v1/trash', { headers: { 'X-TagDrive-Request': '1', Origin: new URL(page.url()).origin } });
 });
+
+test('live refresh: changes from another client show up without reload', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/status of 40[49]/.test(m.text())) errors.push(m.text());
+  });
+  await login(page, 'user');
+  await expect(page.getByRole('heading', { name: 'My Drive' })).toBeVisible();
+  const headers = { 'X-TagDrive-Request': '1', 'X-TagDrive-Client-Id': 'e2e-other', Origin: new URL(page.url()).origin };
+  const root = await (await page.request.get('/api/v1/nodes/root', { headers })).json();
+  const name = `live-${Math.random().toString(36).slice(2, 10)}`;
+  const res = await page.request.post('/api/v1/folders', { headers, data: { parent_id: root.id, name } });
+  expect(res.status()).toBe(201);
+  const folder = await res.json();
+  await expect(row(page, name)).toBeVisible({ timeout: 10_000 });
+
+  expect((await page.request.delete(`/api/v1/nodes/${folder.id}`, { headers })).ok()).toBe(true);
+  await expect(row(page, name)).toHaveCount(0, { timeout: 10_000 });
+  expect((await page.request.delete(`/api/v1/trash/${folder.id}`, { headers })).ok()).toBe(true);
+
+  // The open folder is trashed elsewhere: the view says so instead of showing a stale listing.
+  const inner = await (await page.request.post('/api/v1/folders', { headers, data: { parent_id: root.id, name: `${name}-open` } })).json();
+  await row(page, inner.name).getByRole('link', { name: inner.name }).click();
+  await expect(page.getByRole('heading', { name: inner.name })).toBeVisible();
+  expect((await page.request.delete(`/api/v1/nodes/${inner.id}`, { headers })).ok()).toBe(true);
+  await expect(page.getByTestId('folder-trashed')).toBeVisible({ timeout: 10_000 });
+  expect((await page.request.delete(`/api/v1/trash/${inner.id}`, { headers })).ok()).toBe(true);
+  expect(errors).toEqual([]);
+});

@@ -102,3 +102,30 @@ export interface CreateUpload {
   base_revision_id?: string;
   client_mtime?: number;
 }
+
+export type ChangeKind =
+  | 'node.created'
+  | 'node.updated'
+  | 'node.revision'
+  | 'node.labels'
+  | 'node.trashed'
+  | 'node.restored'
+  | 'node.deleted'
+  | 'label.created'
+  | 'label.updated'
+  | 'label.deleted';
+
+export interface ChangeEvent {
+  seq: number;
+  kind: ChangeKind;
+  origin: string | null;
+  node?: NodeSnapshot;
+  label?: LabelSnapshot;
+  at: number;
+}
+
+export interface ChangesPage {
+  events: ChangeEvent[];
+  cursor: string;
+  has_more: boolean;
+}

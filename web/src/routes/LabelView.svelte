@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { api } from '../lib/api';
+  import { live } from '../lib/live.svelte';
   import { labelsHref, router } from '../lib/router.svelte';
   import { labels } from '../lib/stores.svelte';
   import type { LabelSnapshot, NodeSnapshot } from '../lib/types';
@@ -19,26 +21,35 @@
 
   const selected = $derived(ids.filter((id) => labels.byId.has(id)));
 
-  async function load(sel: string[], m: 'all' | 'any') {
+  async function load(sel: string[], m: 'all' | 'any', quiet = false) {
+    if (quiet && loading) quiet = false; // taking over a normal load: keep its loading/error handling
     const mine = ++seq;
     if (sel.length === 0) {
       nodes = [];
       return;
     }
-    loading = true;
-    failed = null;
+    if (!quiet) {
+      loading = true;
+      failed = null;
+    }
     try {
       const out = await api.labelView(sel, m);
-      if (mine === seq) nodes = out;
+      if (mine === seq) {
+        nodes = out;
+        failed = null;
+      }
     } catch (e) {
-      if (mine === seq) failed = e instanceof Error ? e.message : String(e);
+      if (mine === seq && !quiet) failed = e instanceof Error ? e.message : String(e);
     } finally {
       if (mine === seq) loading = false;
     }
   }
 
+  // `selected` gets a new identity on every labels write; key the load on its contents.
+  const key = $derived(`${mode}:${selected.join(',')}`);
   $effect(() => {
-    if (labels.loaded) void load(selected, mode);
+    void key;
+    if (labels.loaded) untrack(() => void load(selected, mode));
   });
 
   function toggle(id: string) {
@@ -53,6 +64,15 @@
 
   // A node that lost a selected label (mode all) disappears from the view: reload after label edits.
   const reload = () => void load(selected, mode);
+
+  let lastLive = live.version;
+  $effect(() => {
+    const v = live.version;
+    if (v !== lastLive) {
+      lastLive = v;
+      untrack(() => void load(selected, mode, true));
+    }
+  });
 </script>
 
 <div class="page-head">

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api } from './lib/api';
   import { labelsHref, router } from './lib/router.svelte';
+  import { live } from './lib/live.svelte';
   import { labels, session, toasts } from './lib/stores.svelte';
   import Icon, { type IconName } from './components/Icon.svelte';
   import Popover from './components/Popover.svelte';
@@ -20,6 +21,10 @@
   $effect(() => {
     void session.refresh();
     labels.refresh().catch((e: unknown) => toasts.error(e));
+  });
+
+  $effect(() => {
+    if (me) live.start();
   });
 
   // Close the phone drawer on navigation; refresh usage when switching pages.
