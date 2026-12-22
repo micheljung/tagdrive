@@ -21,7 +21,7 @@ path = "src/bin/tagdrive-test-server.rs"
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "form"] }
-base64 = "0.22"
+base64 = "0.23"
 libc = "0.2.192"
 parking_lot = "0.12"
 getrandom = { version = "0.4", features = ["sys_rng"] }
