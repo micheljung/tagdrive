@@ -24,7 +24,7 @@ jobs:
   keycloak:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Start Keycloak (realm import)
         run: |
           docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
@@ -75,7 +75,7 @@ jobs:
   rss-heavy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.100.0
@@ -86,7 +86,7 @@ jobs:
   rss-heavy-musl:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v3
       - name: Build mock-idp image
         uses: docker/build-push-action@v6
