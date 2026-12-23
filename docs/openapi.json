@@ -2688,6 +2688,147 @@
         }
       }
     },
+    "/api/v1/search": {
+      "get": {
+        "tags": [
+          "nodes"
+        ],
+        "summary": "`GET /search` → `SearchPage`: one page of the caller's live nodes (never the root) matching every given filter,\nplus every folder from the root down to the parent of each item of the page (`ancestors`, root named `\"\"`).\nUnknown, foreign or malformed label ids → 404.",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Whitespace-separated terms (at most 255 bytes); every term must occur in the name, compared by name key\n(case- and normalization-insensitive).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "description": "`folder`, `file` (any file) or a file category matched by name extension: `image`, `video`, `audio`,\n`document`, `archive`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Type filter of a search (`GET /search?type=`).",
+              "enum": [
+                "folder",
+                "file",
+                "image",
+                "video",
+                "audio",
+                "document",
+                "archive"
+              ]
+            }
+          },
+          {
+            "name": "labels",
+            "in": "query",
+            "description": "Comma-separated label ids (at most 100), all of which must be assigned.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "modified_after",
+            "in": "query",
+            "description": "Only nodes updated at or after this time (unix ms).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`name` (name key, then id) or `modified` (newest first, then id descending).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Order of search results (`GET /search?sort=`).",
+              "enum": [
+                "name",
+                "modified"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next` of the previous page (of the same sort).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, clamped to 1–1000 (default 200).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of matching live nodes with their ancestor folders.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: malformed query, `q` longer than 255 bytes, unknown `type` or `sort`, more than 100 labels; `invalid_cursor`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "`not_found`: unknown, foreign or malformed label id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/tokens": {
       "get": {
         "tags": [
@@ -5198,6 +5339,61 @@
         "type": "string",
         "format": "uuid",
         "description": "A file revision."
+      },
+      "SearchAncestor": {
+        "type": "object",
+        "description": "A folder on the path from the root to a search result (`name` is empty for the root).",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeId"
+              }
+            ]
+          }
+        }
+      },
+      "SearchPage": {
+        "type": "object",
+        "description": "One page of `GET /search`: a paged list (`items`, `next`) plus the folders needed to show each item's location.",
+        "required": [
+          "items",
+          "ancestors"
+        ],
+        "properties": {
+          "ancestors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchAncestor"
+            },
+            "description": "Every folder from the root down to the parent of each item of this page (deduplicated, root included)."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeSnapshot"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "SetLabels": {
         "type": "object",

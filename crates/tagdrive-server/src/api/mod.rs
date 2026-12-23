@@ -8,6 +8,7 @@ pub mod health;
 pub mod labels;
 pub mod me;
 pub mod nodes;
+pub mod search;
 pub mod tokens;
 pub mod trash;
 pub mod uploads;
@@ -59,7 +60,7 @@ fn auth_routes() -> Router<AppState> {
         .route("/admin/users/{id}", patch(admin::update_user))
 }
 
-/// Nodes, labels, trash and the change feed (M4b).
+/// Nodes, search, labels, trash and the change feed (M4b).
 fn drive_routes() -> Router<AppState> {
     Router::new()
         .route("/nodes/root", get(nodes::root))
@@ -77,6 +78,7 @@ fn drive_routes() -> Router<AppState> {
             post(labels::assign).delete(labels::unassign),
         )
         .route("/tree", get(nodes::tree))
+        .route("/search", get(search::search))
         .route("/folders", post(nodes::create_folder))
         .route("/labels", get(labels::list).post(labels::create))
         .route("/labels/view", get(labels::view))

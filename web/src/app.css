@@ -124,6 +124,7 @@ a {
   background: var(--surface);
   color: var(--ink);
   font-weight: 560;
+  text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
   transition:
@@ -436,4 +437,21 @@ dialog.modal footer {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Drag image for moving items (NodeList) */
+.drag-ghost {
+  position: fixed;
+  top: -1000px;
+  left: 0;
+  max-width: 260px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: var(--shadow-2);
 }

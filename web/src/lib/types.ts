@@ -31,6 +31,21 @@ export interface Page<T> {
   next: string | null;
 }
 
+/** `GET /search`: a page plus the folders from the root to each item's parent (root has name ""). */
+export interface SearchPage extends Page<NodeSnapshot> {
+  ancestors: { id: string; parent_id: string | null; name: string }[];
+}
+
+export interface SearchParams {
+  q?: string;
+  type?: string | null;
+  labels?: string[];
+  modified_after?: number;
+  sort?: 'name' | 'modified';
+  cursor?: string | null;
+  limit?: number;
+}
+
 export interface Items<T> {
   items: T[];
 }

@@ -203,3 +203,26 @@ SHOULD use the block protocol.
 Names are stored NFC; uniqueness among live siblings uses `name_key = NFC(default_case_fold(NFC(name)))`.
 Invalid: empty, `.`, `..`, containing `/`, U+0000–U+001F or U+007F, longer than 255 UTF-8 bytes
 (`422 invalid_name`). `on_conflict = "rename"` picks `name (1).ext`, `name (2).ext`, …
+
+## 13. Search
+
+`GET /search` finds the caller's live nodes by name (never content, never the root, never trashed nodes). All
+query parameters are optional and combine with AND; without any, every live node is listed.
+
+- `q`: at most 255 bytes (`400 invalid_query` otherwise). Split on whitespace; every term must be a substring
+  of the node's `name_key` (§12), so matching is case- and normalization-insensitive (`STRASSE` finds
+  `Straße`). `%` and `_` are literal.
+- `type`: `folder`, `file` (any file), or `image`, `video`, `audio`, `document`, `archive` — files whose name
+  extension (after the last dot, case-insensitive) is in a fixed server table. Anything else → `400
+  invalid_query`.
+- `labels`: comma-separated label ids that must **all** be assigned. As for `/labels/view`: unknown, foreign
+  or malformed ids → `404 not_found`; more than 100 → `400 invalid_query`.
+- `modified_after`: unix ms; matches `updated_at >= modified_after`.
+- `sort`: `name` (default; `name_key` ascending, then id) or `modified` (`updated_at` descending, then id
+  descending).
+- `cursor`, `limit`: paging as in §1. A cursor is only valid for the same `sort` (`400 invalid_cursor`).
+
+The response extends the paged list with the folders needed to show where each item lives:
+`{"items": [NodeSnapshot], "next": "<cursor>" | null, "ancestors": [{"id", "parent_id", "name"}]}`.
+`ancestors` holds every folder from the root (`parent_id: null`, `name: ""`) down to the parent of each item
+of this page, each once, in no particular order; follow `parent_id` to build an item's path.

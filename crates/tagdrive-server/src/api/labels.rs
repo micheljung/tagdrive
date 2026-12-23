@@ -248,6 +248,24 @@ pub async fn unassign(
     Ok(node_response(StatusCode::OK, n))
 }
 
+/// Comma-separated label ids of a view or search query (empty entries ignored). Malformed ids → 404 (as
+/// unknown ones); more than [`MAX_VIEW_LABELS`] → 400 `invalid_query`.
+pub(crate) fn label_ids(s: &str) -> ApiResult<Vec<LabelId>> {
+    let labels = s
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(path_id)
+        .collect::<ApiResult<Vec<LabelId>>>()?;
+    if labels.len() > MAX_VIEW_LABELS {
+        return Err(ApiError::bad_request(
+            "invalid_query",
+            format!("at most {MAX_VIEW_LABELS} labels per query"),
+        ));
+    }
+    Ok(labels)
+}
+
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ViewQuery {
@@ -287,19 +305,7 @@ pub async fn view(
     q: Result<Query<ViewQuery>, QueryRejection>,
 ) -> ApiResult<Json<Page<NodeSnapshot>>> {
     let q = query(q)?;
-    let labels = q
-        .labels
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(path_id)
-        .collect::<ApiResult<Vec<LabelId>>>()?;
-    if labels.len() > MAX_VIEW_LABELS {
-        return Err(ApiError::bad_request(
-            "invalid_query",
-            format!("at most {MAX_VIEW_LABELS} labels per view"),
-        ));
-    }
+    let labels = label_ids(&q.labels)?;
     Ok(Json(
         state
             .drive()

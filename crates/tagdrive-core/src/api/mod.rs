@@ -10,6 +10,7 @@ pub mod files;
 pub mod labels;
 pub mod me;
 pub mod nodes;
+pub mod search;
 pub mod tokens;
 pub mod uploads;
 
@@ -20,6 +21,7 @@ pub use files::{
 };
 pub use labels::{CreateLabel, LabelSnapshot, LabelViewMode, SetLabels, UpdateLabel};
 pub use nodes::{CreateFolder, NodeKind, NodeSnapshot, OnConflict, UpdateNode};
+pub use search::{SearchAncestor, SearchPage, SearchSort, SearchType};
 pub use uploads::{CreateUpload, UploadState, UploadStatus};
 
 use serde::{Deserialize, Serialize};

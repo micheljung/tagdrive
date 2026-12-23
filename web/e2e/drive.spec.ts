@@ -84,13 +84,15 @@ test('drive: folders, upload, rename, labels, move, download, trash, usage', asy
   await page.keyboard.press('Escape');
   await expect(row(page, 'notes.txt').locator('td.c-labels .chip', { hasText: 'Q4' })).toHaveCount(0);
 
-  // Download from the drive: byte-identical.
+  // Download from the drive: clicking a file opens the preview (none for .bin), its Download is byte-identical.
   await page.getByTestId('nav-drive').click();
   await row(page, 'Projects').getByRole('link', { name: 'Projects' }).click();
-  const [dl] = await Promise.all([
-    page.waitForEvent('download'),
-    row(page, 'report-final.bin').getByRole('link', { name: 'report-final.bin' }).click(),
-  ]);
+  await row(page, 'report-final.bin').getByRole('link', { name: 'report-final.bin' }).click();
+  const preview = page.getByRole('dialog', { name: 'report-final.bin' });
+  await expect(preview.getByTestId('no-preview')).toBeVisible();
+  const [dl] = await Promise.all([page.waitForEvent('download'), preview.getByTestId('preview-download').click()]);
+  await page.keyboard.press('Escape');
+  await expect(preview).toBeHidden();
   expect(dl.suggestedFilename()).toBe('report-final.bin');
   const path = await dl.path();
   const { readFileSync } = await import('node:fs');
@@ -161,7 +163,10 @@ test('upload resumes at the durable offset after a network error', async ({ page
   expect(heads).toBe(1);
   expect(patches).toBe(3);
   await expect(row(page, 'big.bin')).toBeVisible();
-  const [dl] = await Promise.all([page.waitForEvent('download'), row(page, 'big.bin').getByRole('link', { name: 'big.bin' }).click()]);
+  await row(page, 'big.bin').getByRole('link', { name: 'big.bin' }).click();
+  const preview = page.getByRole('dialog', { name: 'big.bin' });
+  const [dl] = await Promise.all([page.waitForEvent('download'), preview.getByTestId('preview-download').click()]);
+  await page.keyboard.press('Escape');
   const { readFileSync } = await import('node:fs');
   expect(sha256(readFileSync(await dl.path()))).toBe(sha256(data));
   // Clean up so the drive test's usage expectations hold regardless of order.

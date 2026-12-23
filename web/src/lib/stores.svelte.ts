@@ -40,19 +40,25 @@ class Labels {
 }
 export const labels = new Labels();
 
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
 export interface Toast {
   id: number;
   text: string;
   kind: 'info' | 'error';
+  action?: ToastAction;
 }
 class Toasts {
   items = $state<Toast[]>([]);
   private seq = 0;
 
-  push(text: string, kind: Toast['kind'] = 'info'): void {
+  /** Toasts with an action (Undo) stay longer so there is time to use it. */
+  push(text: string, kind: Toast['kind'] = 'info', action?: ToastAction): void {
     const id = ++this.seq;
-    this.items = [...this.items, { id, text, kind }];
-    setTimeout(() => this.dismiss(id), kind === 'error' ? 7000 : 3500);
+    this.items = [...this.items, { id, text, kind, action }];
+    setTimeout(() => this.dismiss(id), action ? 8000 : kind === 'error' ? 7000 : 3500);
   }
 
   error(e: unknown): void {

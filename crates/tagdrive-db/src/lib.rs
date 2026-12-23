@@ -15,6 +15,7 @@ pub mod nodes;
 pub mod oidc;
 pub mod pool;
 pub mod revisions;
+pub mod search;
 pub mod sessions;
 pub mod tokens;
 pub mod uploads;

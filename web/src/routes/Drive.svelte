@@ -1,7 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { api, ApiError } from '../lib/api';
+  import { canDropOn, dnd, DND_TYPE, isNodeDrag } from '../lib/dnd.svelte';
   import { live } from '../lib/live.svelte';
+  import { moveNodes } from '../lib/ops';
   import { folderHref } from '../lib/router.svelte';
   import { toasts, uploads } from '../lib/stores.svelte';
   import type { NodeSnapshot } from '../lib/types';
@@ -98,8 +100,28 @@
     uploads.add(Array.from(list), current.id);
   }
 
+  /** OS file drags only (moving our own items must not show the upload overlay). */
   function hasFiles(e: DragEvent) {
-    return Array.from(e.dataTransfer?.types ?? []).includes('Files');
+    const types = Array.from(e.dataTransfer?.types ?? []);
+    return types.includes('Files') && !types.includes(DND_TYPE);
+  }
+
+  // Breadcrumbs accept dragged items (move into that folder).
+  let crumbDrop = $state<string | null>(null);
+  function crumbOver(e: DragEvent, t: NodeSnapshot) {
+    if (!isNodeDrag(e) || !canDropOn(t)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    crumbDrop = t.id;
+  }
+  function crumbDropOn(e: DragEvent, t: NodeSnapshot) {
+    if (!isNodeDrag(e) || !canDropOn(t)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const list = dnd.nodes ?? [];
+    dnd.nodes = null;
+    crumbDrop = null;
+    void moveNodes(list, t, reload);
   }
 </script>
 
@@ -134,7 +156,14 @@
         {#if i === trail.length - 1}
           <h1 aria-current="page">{t.parent_id === null ? 'My Drive' : t.name}</h1>
         {:else}
-          <a href={folderHref(t.parent_id === null ? null : t.id)}>{t.parent_id === null ? 'My Drive' : t.name}</a>
+          <a
+            href={folderHref(t.parent_id === null ? null : t.id)}
+            class={{ drop: crumbDrop === t.id }}
+            draggable="false"
+            ondragover={(e) => crumbOver(e, t)}
+            ondragleave={() => (crumbDrop = null)}
+            ondrop={(e) => crumbDropOn(e, t)}>{t.parent_id === null ? 'My Drive' : t.name}</a
+          >
         {/if}
       {:else}
         <h1>My Drive</h1>
@@ -227,6 +256,11 @@
   .crumbs a:hover {
     color: var(--ink);
     background: var(--sunken);
+  }
+  .crumbs a.drop {
+    color: var(--accent);
+    background: var(--drop);
+    box-shadow: inset 0 0 0 2px var(--accent);
   }
   .crumbs h1 {
     padding: 0 4px;

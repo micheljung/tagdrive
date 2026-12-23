@@ -19,6 +19,7 @@ pub mod ingest;
 pub mod labels;
 pub mod metrics;
 pub mod quota;
+pub mod search;
 pub mod storage;
 pub mod trash;
 pub mod uploads;

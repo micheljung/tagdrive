@@ -16,6 +16,11 @@ content-defined blocks.
 - **Web UI** (embedded in the binary) — browse, drag & drop uploads with progress and resume, labels, rename,
   move, trash/restore, usage bar, admin page for users and quotas; follows the change feed, so changes from the
   CLI or other browsers appear without a reload.
+- **Search and everyday comforts** — name search across the drive (case-insensitive, all words) with type,
+  modified and label filters and each result's location; a *Recent* view; list or grid view with thumbnails for
+  small images; sortable columns; multi-select with bulk move, label, download and trash; previews for images,
+  audio, video and text; right-click menus, drag items onto folders to move them, Undo for trash and move, and
+  keyboard shortcuts (press `?`).
 - **Efficient storage** — FastCDC chunks (~1 MiB average) addressed by BLAKE3 and deduplicated across all users;
   editing 1 MiB of a large file transfers about 1 MiB.
 - **Sync-ready API** (`/api/v1`, OpenAPI in [docs/openapi.json](docs/openapi.json)) — missing-block delta

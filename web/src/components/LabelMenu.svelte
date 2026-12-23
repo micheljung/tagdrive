@@ -1,12 +1,19 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import { LABEL_COLORS } from '../lib/format';
+  import { forEach } from '../lib/ops';
   import { labels, toasts } from '../lib/stores.svelte';
   import type { NodeSnapshot } from '../lib/types';
   import Icon from './Icon.svelte';
 
-  // Checklist of the user's labels for one node; toggling assigns/unassigns immediately.
-  let { node, onchange }: { node: NodeSnapshot; onchange: (n: NodeSnapshot) => void } = $props();
+  // Checklist of the user's labels for one or more nodes; toggling assigns/unassigns immediately. With several
+  // nodes a label carried by some of them shows as mixed; toggling it assigns it to all.
+  let { nodes, onchange }: { nodes: NodeSnapshot[]; onchange: (n: NodeSnapshot) => void } = $props();
+
+  const checked = (id: string): boolean | 'mixed' => {
+    const n = nodes.filter((x) => x.labels.includes(id)).length;
+    return n === 0 ? false : n === nodes.length ? true : 'mixed';
+  };
 
   let filter = $state('');
   let busy = $state(false);
@@ -19,10 +26,10 @@
     if (busy) return;
     busy = true;
     try {
-      const has = node.labels.includes(id);
-      onchange(has ? await api.unassignLabel(node.id, id) : await api.assignLabel(node.id, id));
-    } catch (e) {
-      toasts.error(e);
+      const all = checked(id) === true;
+      const todo = all ? nodes : nodes.filter((n) => !n.labels.includes(id));
+      // Every node is tried; failures are reported once.
+      await forEach(todo, async (n) => onchange(all ? await api.unassignLabel(n.id, id) : await api.assignLabel(n.id, id)));
     } finally {
       busy = false;
     }
@@ -35,8 +42,8 @@
     try {
       const l = await api.createLabel(name, LABEL_COLORS[labels.list.length % LABEL_COLORS.length] ?? null);
       labels.upsert(l);
-      onchange(await api.assignLabel(node.id, l.id));
       filter = '';
+      await forEach(nodes, async (n) => onchange(await api.assignLabel(n.id, l.id)));
     } catch (e) {
       toasts.error(e);
     } finally {
@@ -45,7 +52,7 @@
   }
 </script>
 
-<div class="lm" aria-label="Labels for {node.name}">
+<div class="lm" aria-label={nodes.length === 1 ? `Labels for ${nodes[0]?.name}` : `Labels for ${nodes.length} items`}>
   <input
     class="input sm"
     placeholder="Find or create label…"
@@ -64,15 +71,10 @@
   />
   <div class="list">
     {#each shown as l (l.id)}
-      <button
-        type="button"
-        role="menuitemcheckbox"
-        aria-checked={node.labels.includes(l.id)}
-        disabled={busy}
-        onclick={() => toggle(l.id)}
-      >
-        <span class={["box", { on: node.labels.includes(l.id) }]}>
-          {#if node.labels.includes(l.id)}<Icon name="check" size={12} />{/if}
+      {const st = $derived(checked(l.id))}
+      <button type="button" role="menuitemcheckbox" aria-checked={st} disabled={busy} onclick={() => toggle(l.id)}>
+        <span class={["box", { on: st !== false }]}>
+          {#if st === true}<Icon name="check" size={12} />{:else if st === 'mixed'}<i class="dash"></i>{/if}
         </span>
         <span class="dot" style:--c={l.color ?? 'var(--muted)'}></span>
         <span class="name">{l.name}</span>
@@ -113,6 +115,12 @@
     background: var(--accent);
     border-color: var(--accent);
     color: var(--accent-ink);
+  }
+  .dash {
+    width: 8px;
+    height: 2px;
+    border-radius: 1px;
+    background: currentColor;
   }
   .name {
     overflow: hidden;

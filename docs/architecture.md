@@ -52,6 +52,13 @@ in-flight requests for up to `server.shutdown_timeout_secs`.
 - **Change feed:** per-user sequence written in the mutating transaction; long-poll via an in-process notifier.
   Clients resync with cursor → `/tree` → replay. The web UI long-polls the feed while its tab is visible and
   refetches the shown listing (debounced) instead of keeping a local model; `410`/`400` take a fresh cursor.
+- **Web UI listings:** Drive, label views, `/search` and `/recent` share one `NodeList` (list or grid, sorting,
+  selection, context menu, keyboard shortcuts, drag-to-move); its state rules (selection, sort, file kinds, search
+  URL) are pure modules in `web/src/lib` with unit tests. Search and recent call `GET /search` and show each
+  result's folder from the page's `ancestors`; the header box replaces the history entry while typing on
+  `/search` and drops stale responses. Previews load the content URL into `<img>`/`<video>`/`<audio>` or fetch the
+  first 256 KiB as plain text; the content endpoint's `sandbox` CSP and `nosniff` stay as they are. Trash and move
+  toasts offer Undo (restore / move back).
 - **GC:** mutations only enqueue *candidate* hashes; the sweeper deletes a block row (and then its file) only if no
   revision references it and no lease holds it, re-checked under the block's hash lock. A missed enqueue leaks
   space (repaired by `fsck`) but never deletes live data.

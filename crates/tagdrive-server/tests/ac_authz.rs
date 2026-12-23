@@ -264,6 +264,7 @@ async fn ac_authz_matrix() {
         (Method::PUT, format!("/blocks/{lh}")),
         (Method::GET, "/me".to_owned()),
         (Method::GET, "/tree".to_owned()),
+        (Method::GET, "/search".to_owned()),
         (Method::GET, "/labels".to_owned()),
         (Method::POST, "/labels".to_owned()),
         (Method::GET, "/trash".to_owned()),

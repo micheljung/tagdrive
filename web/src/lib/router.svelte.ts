@@ -1,8 +1,12 @@
 // Tiny history router. The server serves index.html for every non-API path, so deep links work.
 
+import { parseSearch, type SearchQuery } from './search';
+
 export type Route =
   | { name: 'drive'; folder: string | null }
   | { name: 'labels'; ids: string[]; mode: 'all' | 'any' }
+  | { name: 'search'; query: SearchQuery }
+  | { name: 'recent' }
   | { name: 'trash' }
   | { name: 'tokens' }
   | { name: 'admin' }
@@ -22,6 +26,10 @@ export function parse(pathname: string, search: string): Route {
         ids: (q.get('ids') ?? '').split(',').filter(Boolean),
         mode: q.get('mode') === 'any' ? 'any' : 'all',
       };
+    case 'search':
+      return { name: 'search', query: parseSearch(search) };
+    case 'recent':
+      return { name: 'recent' };
     case 'trash':
       return { name: 'trash' };
     case 'tokens':

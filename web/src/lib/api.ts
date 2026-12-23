@@ -11,6 +11,8 @@ import type {
   NodeSnapshot,
   OnConflict,
   Page,
+  SearchPage,
+  SearchParams,
   TokenInfo,
 } from './types';
 
@@ -172,6 +174,35 @@ export const api = {
     }),
   trashNode: (id: string) => request<NodeSnapshot>('DELETE', `/nodes/${enc(id)}`),
   contentUrl: (id: string) => `${API}/files/${enc(id)}/content`,
+  /** First `bytes` of a file (Range request; the server may answer 200 with the whole small file). */
+  contentHead: async (id: string, bytes: number, signal?: AbortSignal): Promise<Uint8Array> => {
+    let res: Response;
+    try {
+      res = await fetch(`${API}/files/${enc(id)}/content`, {
+        headers: { ...baseHeaders(), Range: `bytes=0-${bytes - 1}` },
+        credentials: 'same-origin',
+        signal,
+      });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') throw e;
+      throw new ApiError(0, 'network', 'Network error — check your connection.');
+    }
+    if (res.status === 401) handleUnauthorized();
+    if (!res.ok) throw await errorFrom(res);
+    // Stream and stop: a 200 (Range ignored by a proxy) must not buffer the whole file.
+    const reader = res.body?.getReader();
+    const out = new Uint8Array(bytes);
+    let n = 0;
+    while (reader && n < bytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const part = value.subarray(0, bytes - n);
+      out.set(part, n);
+      n += part.length;
+    }
+    void reader?.cancel();
+    return out.subarray(0, n);
+  },
 
   labels: async () => (await request<Items<LabelSnapshot>>('GET', '/labels')).items,
   createLabel: (name: string, color: string | null) =>
@@ -185,6 +216,20 @@ export const api = {
     request<NodeSnapshot>('DELETE', `/nodes/${enc(node)}/labels/${enc(label)}`),
   labelView: (labels: string[], mode: 'all' | 'any') =>
     all<NodeSnapshot>('/labels/view', { labels: labels.join(','), mode }),
+
+  search: (p: SearchParams, signal?: AbortSignal) =>
+    request<SearchPage>('GET', '/search', {
+      query: {
+        q: p.q,
+        type: p.type,
+        labels: p.labels?.length ? p.labels.join(',') : undefined,
+        modified_after: p.modified_after,
+        sort: p.sort,
+        cursor: p.cursor,
+        limit: p.limit,
+      },
+      signal,
+    }),
 
   trash: () => all<NodeSnapshot>('/trash'),
   restore: (id: string) => request<NodeSnapshot>('POST', `/trash/${enc(id)}/restore`),

@@ -58,6 +58,7 @@ use crate::api;
         api::nodes::path,
         api::nodes::tree,
         api::nodes::create_folder,
+        api::search::search,
         api::labels::list,
         api::labels::create,
         api::labels::view,

@@ -10,7 +10,10 @@
     open = $bindable(false),
     moving,
     onpick,
-  }: { open?: boolean; moving: NodeSnapshot | null; onpick: (folder: NodeSnapshot) => void } = $props();
+  }: { open?: boolean; moving: NodeSnapshot[]; onpick: (folder: NodeSnapshot) => void } = $props();
+
+  const ids = $derived(new Set(moving.map((n) => n.id)));
+  const title = $derived(moving.length === 1 ? `Move “${moving[0]?.name}”` : `Move ${moving.length} items`);
 
   let trail = $state<NodeSnapshot[]>([]);
   let folders = $state<NodeSnapshot[]>([]);
@@ -23,7 +26,7 @@
       const target = f ?? (await api.root());
       const idx = trail.findIndex((t) => t.id === target.id);
       trail = f === null ? [target] : idx >= 0 ? trail.slice(0, idx + 1) : [...trail, target];
-      folders = (await api.children(target.id)).filter((n) => n.kind === 'folder' && n.id !== moving?.id);
+      folders = (await api.children(target.id)).filter((n) => n.kind === 'folder' && !ids.has(n.id));
     } catch (e) {
       toasts.error(e);
     } finally {
@@ -36,7 +39,7 @@
   });
 </script>
 
-<Modal bind:open title={moving ? `Move “${moving.name}”` : 'Move'} wide>
+<Modal bind:open {title} wide>
   <nav class="crumbs" aria-label="Destination path">
     {#each trail as t, i (t.id)}
       {#if i > 0}<Icon name="chevron" size={14} />{/if}
@@ -61,7 +64,7 @@
     <button
       type="button"
       class="btn primary"
-      disabled={!here || here.id === moving?.parent_id || loading}
+      disabled={!here || moving.every((n) => n.parent_id === here.id) || loading}
       onclick={() => {
         if (here) onpick(here);
         open = false;

@@ -5,16 +5,21 @@
   import { labels, session, toasts } from './lib/stores.svelte';
   import Icon, { type IconName } from './components/Icon.svelte';
   import Popover from './components/Popover.svelte';
+  import SearchBox from './components/SearchBox.svelte';
+  import ShortcutHelp from './components/ShortcutHelp.svelte';
   import Toasts from './components/Toasts.svelte';
   import UploadPanel from './components/UploadPanel.svelte';
   import UsageBar from './components/UsageBar.svelte';
   import Admin from './routes/Admin.svelte';
   import Drive from './routes/Drive.svelte';
   import LabelView from './routes/LabelView.svelte';
+  import Recent from './routes/Recent.svelte';
+  import Search from './routes/Search.svelte';
   import Tokens from './routes/Tokens.svelte';
   import Trash from './routes/Trash.svelte';
 
   let navOpen = $state(false);
+  let helpOpen = $state(false);
   const route = $derived(router.route);
   const me = $derived(session.me);
 
@@ -47,6 +52,7 @@
   type NavItem = { href: string; icon: IconName; text: string; on: boolean; test: string };
   const items = $derived<NavItem[]>([
     { href: '/', icon: 'drive', text: 'My Drive', on: route.name === 'drive', test: 'nav-drive' },
+    { href: '/recent', icon: 'clock', text: 'Recent', on: route.name === 'recent', test: 'nav-recent' },
     { href: '/labels', icon: 'tag', text: 'Labels', on: route.name === 'labels', test: 'nav-labels' },
     { href: '/trash', icon: 'trash', text: 'Trash', on: route.name === 'trash', test: 'nav-trash' },
     { href: '/tokens', icon: 'key', text: 'Access tokens', on: route.name === 'tokens', test: 'nav-tokens' },
@@ -66,9 +72,9 @@
         <path d="M4 16.6V7a3 3 0 0 1 3-3h9.6L28 15.4 16.4 27Z" fill="var(--accent)" />
         <circle cx="10.5" cy="10.5" r="2.6" fill="var(--surface)" />
       </svg>
-      <span>TagDrive</span>
+      <span class="bname">TagDrive</span>
     </a>
-    <span class="grow"></span>
+    <div class="top-search"><SearchBox /></div>
     {#if me}
       <div class="top-usage"><UsageBar used={me.used_bytes} quota={me.quota_bytes} /></div>
       <Popover>
@@ -87,6 +93,9 @@
           </div>
           <hr />
           <a href="/tokens" role="menuitem" onclick={close}><Icon name="key" size={16} /> Access tokens</a>
+          <button type="button" role="menuitem" onclick={() => (close(), (helpOpen = true))}>
+            <Icon name="keyboard" size={16} /> Keyboard shortcuts
+          </button>
           <button type="button" role="menuitem" onclick={logout}><Icon name="logout" size={16} /> Sign out</button>
         {/snippet}
       </Popover>
@@ -126,6 +135,10 @@
   <main class="main">
     {#if route.name === 'drive'}
       {#key route.folder}<Drive folder={route.folder} />{/key}
+    {:else if route.name === 'search'}
+      <Search query={route.query} />
+    {:else if route.name === 'recent'}
+      <Recent />
     {:else if route.name === 'labels'}
       <LabelView ids={route.ids} mode={route.mode} />
     {:else if route.name === 'trash'}
@@ -142,6 +155,7 @@
 
 <UploadPanel />
 <Toasts />
+<ShortcutHelp bind:open={helpOpen} />
 
 <style>
   .shell {
@@ -173,8 +187,15 @@
     font-size: 17px;
     letter-spacing: -0.02em;
   }
-  .grow {
+  .brand {
+    flex: none;
+  }
+  .top-search {
     flex: 1;
+    min-width: 0;
+    display: flex;
+    justify-content: center;
+    padding: 0 12px 0 calc(var(--sidebar) - 18px - 132px);
   }
   .burger {
     display: none;
@@ -328,6 +349,9 @@
     .uname {
       display: none;
     }
+    .top-search {
+      padding: 0 4px;
+    }
     .side {
       position: fixed;
       top: var(--header);
@@ -355,6 +379,16 @@
     }
     .main {
       padding: 18px 16px 96px;
+    }
+  }
+
+  @media (max-width: 520px) {
+    .bname {
+      display: none;
+    }
+    .top {
+      gap: 6px;
+      padding: 0 10px 0 6px;
     }
   }
 </style>

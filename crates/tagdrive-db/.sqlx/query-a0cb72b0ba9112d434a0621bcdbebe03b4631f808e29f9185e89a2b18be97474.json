@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH RECURSIVE up(id) AS (\n               SELECT value FROM json_each(?2)\n               UNION\n               SELECT n.parent_id FROM nodes n JOIN up ON n.id = up.id\n               WHERE n.owner_id = ?1 AND n.parent_id IS NOT NULL\n           )\n           SELECT n.id AS \"id!\", n.parent_id, n.name AS \"name!\"\n           FROM up JOIN nodes n ON n.id = up.id\n           WHERE n.owner_id = ?1\n           ORDER BY n.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "parent_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "name!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "a0cb72b0ba9112d434a0621bcdbebe03b4631f808e29f9185e89a2b18be97474"
+}
