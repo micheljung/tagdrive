@@ -21,7 +21,7 @@
     onclear: () => void;
   } = $props();
 
-  const files = $derived(selected.filter((n) => n.kind === 'file').length);
+  const folders = $derived(selected.filter((n) => n.kind === 'folder').length);
 </script>
 
 <div class="selbar" role="toolbar" aria-label="Selection" data-testid="selection-bar">
@@ -38,11 +38,14 @@
       <LabelMenu nodes={selected} onchange={onlabel} />
     {/snippet}
   </Popover>
-  {#if files > 0}
-    <button type="button" class="btn sm ghost" onclick={ondownload} title={files > 1 ? `Download ${files} files` : 'Download'}>
-      <Icon name="download" size={16} /><span class="t">Download</span>
-    </button>
-  {/if}
+  <button
+    type="button"
+    class="btn sm ghost"
+    onclick={ondownload}
+    title={folders > 0 ? 'Download (folders as .zip)' : selected.length > 1 ? `Download ${selected.length} files` : 'Download'}
+  >
+    <Icon name="download" size={16} /><span class="t">Download</span>
+  </button>
   <button type="button" class="btn sm ghost danger" onclick={ontrash}>
     <Icon name="trash" size={16} /><span class="t">Move to trash</span>
   </button>

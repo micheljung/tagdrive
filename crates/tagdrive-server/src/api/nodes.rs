@@ -17,7 +17,7 @@ use super::{caller, idempotency_key, path_id, user_id, SMALL_JSON_MAX};
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::limits::read_json;
-use crate::openapi::ErrorBody;
+use crate::openapi::{Binary, ErrorBody};
 use crate::state::AppState;
 
 /// Default page size of listings.
@@ -310,4 +310,54 @@ pub async fn delete_node(
         .trash_node(&caller(&auth, &headers)?, id, expected)
         .await?;
     Ok(node_response(StatusCode::OK, n))
+}
+
+/// `GET /nodes/{id}/archive`: the folder and everything live below it as a streamed ZIP.
+#[utoipa::path(
+    get,
+    path = "/api/v1/nodes/{id}/archive",
+    tag = "nodes",
+    security(("bearer" = []), ("session" = [])),
+    params(("id" = uuid::Uuid, Path, description = "Folder id.")),
+    responses(
+        (status = 200, description = "ZIP64 archive (stored entries), streamed.", body = Binary,
+            content_type = "application/zip",
+            headers(("Content-Disposition" = String, description = "`attachment; filename=<folder>.zip`"))),
+        (status = 404, description = "`not_found`: no such node of the caller.", body = ErrorBody),
+        (status = 409, description = "`not_a_folder`.", body = ErrorBody),
+    ),
+)]
+pub async fn archive(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    let plan = state
+        .storage()
+        .archive_plan(user_id(&auth)?, path_id(&id)?)
+        .await?;
+    let disposition = super::files::content_disposition(&format!("{}.zip", plan.name));
+    let mut h = HeaderMap::new();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/zip"),
+    );
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&disposition).map_err(ApiError::internal)?,
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("sandbox; default-src 'none'"),
+    );
+    h.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    let body = Body::from_stream(state.storage().archive_stream(plan));
+    Ok((StatusCode::OK, h, body).into_response())
 }

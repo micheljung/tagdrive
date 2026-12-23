@@ -56,6 +56,7 @@ use crate::api;
         api::nodes::delete_node,
         api::nodes::children,
         api::nodes::path,
+        api::nodes::archive,
         api::nodes::tree,
         api::nodes::create_folder,
         api::search::search,

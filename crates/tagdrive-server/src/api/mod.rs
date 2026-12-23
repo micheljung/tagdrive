@@ -72,6 +72,7 @@ fn drive_routes() -> Router<AppState> {
         )
         .route("/nodes/{id}/children", get(nodes::children))
         .route("/nodes/{id}/path", get(nodes::path))
+        .route("/nodes/{id}/archive", get(nodes::archive))
         .route("/nodes/{id}/labels", put(labels::set_node_labels))
         .route(
             "/nodes/{id}/labels/{label_id}",

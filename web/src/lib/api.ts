@@ -173,7 +173,21 @@ export const api = {
       headers: { 'If-Match': `"${n.version}"` },
     }),
   trashNode: (id: string) => request<NodeSnapshot>('DELETE', `/nodes/${enc(id)}`),
+  archiveUrl: (id: string) => `${API}/nodes/${enc(id)}/archive`,
   contentUrl: (id: string) => `${API}/files/${enc(id)}/content`,
+  /** The whole file as a `Blob` of the given media type (the server serves `octet-stream`, which no viewer opens). */
+  contentBlob: async (id: string, type: string, signal?: AbortSignal): Promise<Blob> => {
+    let res: Response;
+    try {
+      res = await fetch(`${API}/files/${enc(id)}/content`, { headers: baseHeaders(), credentials: 'same-origin', signal });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') throw e;
+      throw new ApiError(0, 'network', 'Network error — check your connection.');
+    }
+    if (res.status === 401) handleUnauthorized();
+    if (!res.ok) throw await errorFrom(res);
+    return new Blob([await res.arrayBuffer()], { type });
+  },
   /** First `bytes` of a file (Range request; the server may answer 200 with the whole small file). */
   contentHead: async (id: string, bytes: number, signal?: AbortSignal): Promise<Uint8Array> => {
     let res: Response;

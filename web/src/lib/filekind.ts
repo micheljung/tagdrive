@@ -4,7 +4,7 @@
 import type { NodeSnapshot } from './types';
 
 export type FileKind = 'folder' | 'image' | 'video' | 'audio' | 'document' | 'archive' | 'code' | 'text' | 'other';
-export type PreviewMode = 'image' | 'video' | 'audio' | 'text' | 'none';
+export type PreviewMode = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'none';
 
 const TABLE: Record<Exclude<FileKind, 'folder' | 'other'>, string[]> = {
   image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg', 'ico', 'tif', 'tiff', 'heic', 'heif'],
@@ -52,6 +52,7 @@ export function previewMode(n: Pick<NodeSnapshot, 'kind' | 'name'>): PreviewMode
   if (PREVIEW_IMAGE.has(ext)) return 'image';
   if (PREVIEW_VIDEO.has(ext)) return 'video';
   if (PREVIEW_AUDIO.has(ext)) return 'audio';
+  if (ext === 'pdf') return 'pdf';
   const k = fileKind(n);
   return k === 'code' || k === 'text' ? 'text' : 'none';
 }
@@ -72,6 +73,9 @@ export const KIND_LABEL: Record<FileKind, string> = {
   text: 'Text',
   other: 'File',
 };
+
+/** PDFs larger than this are not previewed (the whole file is buffered in the browser). */
+export const PDF_PREVIEW_MAX_BYTES = 64 * 1024 * 1024;
 
 /** Bytes fetched for a text preview (`Range: bytes=0-262143`). */
 export const TEXT_PREVIEW_BYTES = 256 * 1024;

@@ -7,6 +7,7 @@
 //!
 //! Resources of other users are indistinguishable from missing ones ([`authz`], `not_found`).
 
+pub mod archive;
 pub mod authz;
 pub mod changes;
 pub mod commit;
