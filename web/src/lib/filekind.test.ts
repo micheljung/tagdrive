@@ -32,7 +32,7 @@ describe('filekind', () => {
     expect(previewMode(file('a.mp3'))).toBe('audio');
     expect(previewMode(file('a.json'))).toBe('text');
     expect(previewMode(file('a.html'))).toBe('text'); // shown as source text
-    expect(previewMode(file('a.pdf'))).toBe('none');
+    expect(previewMode(file('a.pdf'))).toBe('pdf');
     expect(previewMode({ kind: 'folder', name: 'x' })).toBe('none');
   });
 

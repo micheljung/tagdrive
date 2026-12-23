@@ -34,8 +34,8 @@ pub const IS_STUB: bool = matches!(env!("TAGDRIVE_WEB_STUB").as_bytes(), b"1");
 /// styles (Svelte styles are extracted to a file; dynamic values go through CSSOM, which CSP does not restrict).
 pub const CSP: &str =
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; \
-                       font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
-                       frame-ancestors 'none'; form-action 'self'";
+                       font-src 'self'; connect-src 'self'; object-src blob:; base-uri 'none'; \
+                       frame-src blob:; frame-ancestors 'none'; form-action 'self'";
 
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 const NO_CACHE: &str = "no-cache";

@@ -32,7 +32,7 @@ fn assert_security_headers(h: &HeaderMap) {
     for directive in [
         "default-src 'self'",
         "frame-ancestors 'none'",
-        "object-src 'none'",
+        "object-src blob:",
         "base-uri 'none'",
         "style-src 'self'",
         "img-src 'self' data: blob:",

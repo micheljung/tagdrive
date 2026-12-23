@@ -88,15 +88,15 @@ export async function moveNodes(
   return moved.map(([, now]) => now);
 }
 
-/** Starts a browser download per file (a temporary `<a download>`; the server sends `attachment`). */
+/** Starts a browser download per item (a temporary `<a download>`; the server sends `attachment`): files as they
+ * are, folders as a ZIP. */
 export function downloadFiles(nodes: readonly NodeSnapshot[]): void {
-  const files = nodes.filter((n) => n.kind === 'file');
-  files.forEach((n, i) => {
+  nodes.forEach((n, i) => {
     // Spaced out: browsers drop rapid successive programmatic downloads.
     setTimeout(() => {
       const a = document.createElement('a');
-      a.href = api.contentUrl(n.id);
-      a.download = n.name;
+      a.href = n.kind === 'folder' ? api.archiveUrl(n.id) : api.contentUrl(n.id);
+      a.download = n.kind === 'folder' ? `${n.name}.zip` : n.name;
       a.rel = 'noopener';
       document.body.append(a);
       a.click();

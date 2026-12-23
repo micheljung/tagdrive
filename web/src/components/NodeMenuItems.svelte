@@ -24,6 +24,9 @@
 
 {#if node.kind === 'folder'}
   <a role="menuitem" href={folderHref(node.id)} onclick={close}><Icon name="open" size={16} /> Open</a>
+  <a role="menuitem" href={api.archiveUrl(node.id)} download="{node.name}.zip" onclick={close}>
+    <Icon name="download" size={16} /> Download as .zip
+  </a>
 {:else}
   <button type="button" role="menuitem" onclick={() => (close(), onpreview(node))}><Icon name="eye" size={16} /> Preview</button>
   <a role="menuitem" href={api.contentUrl(node.id)} download={node.name} onclick={close}>

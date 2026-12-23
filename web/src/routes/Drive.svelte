@@ -4,6 +4,7 @@
   import { canDropOn, dnd, DND_TYPE, isNodeDrag } from '../lib/dnd.svelte';
   import { live } from '../lib/live.svelte';
   import { moveNodes } from '../lib/ops';
+  import { dropHasDirectory, fromDrop, fromInput } from '../lib/tree';
   import { folderHref } from '../lib/router.svelte';
   import { toasts, uploads } from '../lib/stores.svelte';
   import type { NodeSnapshot } from '../lib/types';
@@ -22,6 +23,7 @@
   let newOpen = $state(false);
   let newName = $state('');
   let picker: HTMLInputElement | undefined = $state();
+  let folderPicker: HTMLInputElement | undefined = $state();
   let seq = 0;
   // Another client may trash this folder or an ancestor: GET still returns it, with `trashed_at` set.
   const trashed = $derived(trail.some((t) => t.trashed_at !== null) || (current?.trashed_at ?? null) !== null);
@@ -100,6 +102,21 @@
     uploads.add(Array.from(list), current.id);
   }
 
+  function addFolder(list: FileList | null | undefined) {
+    if (!list || list.length === 0 || !current || trashed) return;
+    void uploads.addTree(fromInput(Array.from(list)), current.id);
+  }
+
+  function onDrop(e: DragEvent) {
+    const dt = e.dataTransfer;
+    if (!dt || !current || trashed) return;
+    // Directories need the entries API, which is only readable during the event: decide before any await.
+    // The target is fixed now: walking a big tree takes a while and the user may navigate meanwhile.
+    const target = current.id;
+    if (dropHasDirectory(dt)) fromDrop(dt).then((t) => uploads.addTree(t, target), (err) => toasts.error(err));
+    else addFiles(dt.files);
+  }
+
   /** OS file drags only (moving our own items must not show the upload overlay). */
   function hasFiles(e: DragEvent) {
     const types = Array.from(e.dataTransfer?.types ?? []);
@@ -145,7 +162,7 @@
   ondrop={(e) => {
     e.preventDefault();
     dragDepth = 0;
-    addFiles(e.dataTransfer?.files);
+    onDrop(e);
   }}
   data-testid="dropzone"
 >
@@ -176,6 +193,20 @@
     <button type="button" class="btn primary" onclick={() => picker?.click()} disabled={!current || trashed}>
       <Icon name="upload" size={17} /> Upload
     </button>
+    <button type="button" class="btn" onclick={() => folderPicker?.click()} disabled={!current || trashed}>
+      <Icon name="folderPlus" size={17} /> Upload folder
+    </button>
+    <input
+      bind:this={folderPicker}
+      type="file"
+      webkitdirectory
+      hidden
+      data-testid="folder-input"
+      onchange={(e) => {
+        addFolder(e.currentTarget.files);
+        e.currentTarget.value = '';
+      }}
+    />
     <input
       bind:this={picker}
       type="file"

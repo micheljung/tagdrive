@@ -1,6 +1,7 @@
 // Shared app state: current user, labels, toasts, uploads.
 
 import { api, describe } from './api';
+import { folderResolver, type PickedTree } from './tree';
 import { Upload, type UploadView } from './upload';
 import type { LabelSnapshot, Me } from './types';
 
@@ -102,6 +103,19 @@ class Uploads {
       this.items = [...this.items, { key: ++this.seq, view, upload, parentId }];
     }
     this.pump();
+  }
+
+  /** Uploads a picked/dropped directory tree below `parentId`, creating the folders first (empty ones too). */
+  async addTree(tree: PickedTree, parentId: string): Promise<void> {
+    const resolve = folderResolver(parentId);
+    try {
+      for (const d of tree.emptyDirs) await resolve(d);
+      for (const { file, dir } of tree.files) this.add([file], await resolve(dir));
+      if (tree.files.length === 0) this.committed++;
+    } catch (e) {
+      toasts.error(e);
+    }
+    this.committed++; // new folders show up in the listing
   }
 
   private pump(): void {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { api, describe } from '../lib/api';
-  import { decodePreview, previewMode, TEXT_PREVIEW_BYTES } from '../lib/filekind';
+  import { decodePreview, PDF_PREVIEW_MAX_BYTES, previewMode, TEXT_PREVIEW_BYTES } from '../lib/filekind';
   import { bytes, fullDate } from '../lib/format';
   import { labels } from '../lib/stores.svelte';
   import type { NodeSnapshot } from '../lib/types';
@@ -10,7 +10,8 @@
   import LabelChip from './LabelChip.svelte';
   import Modal from './Modal.svelte';
 
-  // File preview: images, audio/video via the content URL, text as plain text (first 256 KiB, never as HTML).
+  // File preview: images, audio/video via the content URL, PDFs in the browser's viewer (from a blob: the content
+  // response is `octet-stream` + `sandbox`, which no viewer opens), text as plain text (first 256 KiB, never as HTML).
   // The content response keeps its `sandbox` CSP and `nosniff`; nothing here needs them relaxed.
   let {
     open = $bindable(false),
@@ -51,6 +52,37 @@
         if (!ctrl.signal.aborted) textError = describe(e);
       });
     return () => ctrl.abort();
+  });
+
+  // PDF: fetched whole into a typed blob that the browser's built-in viewer shows in an iframe (`frame-src blob:`).
+  let pdf = $state<{ id: string; url: string } | null>(null);
+  let pdfError = $state<string | null>(null);
+  const pdfKey = $derived(open && file && mode === 'pdf' ? `${file.id}:${file.current_revision_id}` : null);
+  $effect(() => {
+    pdf = null;
+    pdfError = null;
+    if (!pdfKey) return;
+    const f = untrack(() => file)!;
+    if (f.size > PDF_PREVIEW_MAX_BYTES) {
+      pdfError = `This PDF is too large to preview (over ${bytes(PDF_PREVIEW_MAX_BYTES)}).`;
+      return;
+    }
+    const ctrl = new AbortController();
+    let url: string | null = null;
+    api
+      .contentBlob(f.id, 'application/pdf', ctrl.signal)
+      .then((blob) => {
+        if (ctrl.signal.aborted) return;
+        url = URL.createObjectURL(blob);
+        pdf = { id: f.id, url };
+      })
+      .catch((e: unknown) => {
+        if (!ctrl.signal.aborted) pdfError = describe(e);
+      });
+    return () => {
+      ctrl.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
   });
 
   $effect(() => {
@@ -115,6 +147,14 @@
             <FileIcon node={file} size={30} box={72} />
             <audio src={api.contentUrl(file.id)} controls preload="metadata" onerror={() => (mediaFailed = 'This audio format is not supported by your browser.')}></audio>
           </div>
+        {:else if mode === 'pdf'}
+          {#if pdfError}
+            <div class="none"><Icon name="alert" size={26} /><strong>Couldn’t load the preview</strong><span class="muted">{pdfError}</span></div>
+          {:else if pdf && pdf.id === file.id}
+            <iframe class="pdf" src={pdf.url} title={file.name} data-testid="preview-pdf"></iframe>
+          {:else}
+            <div class="none muted">Loading…</div>
+          {/if}
         {:else if mode === 'text' && textError}
           <div class="none"><Icon name="alert" size={26} /><strong>Couldn’t load the preview</strong><span class="muted">{textError}</span></div>
         {:else if text && text.id === file.id && text.text === ''}
@@ -192,6 +232,12 @@
     width: 100%;
     height: 100%;
     background: #000;
+  }
+  .pdf {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #fff;
   }
   .audio {
     display: grid;

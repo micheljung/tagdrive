@@ -188,3 +188,120 @@ async fn ac18_content_disposition_unicode() {
     assert_eq!((n, h), (0, tagdrive_core::BlockHash::of(b"")));
     srv.finish();
 }
+
+/// Folder download: a ZIP64 stream of the live subtree, verified by Python's `zipfile` (CRCs included).
+#[tokio::test]
+async fn folder_archive() {
+    use tagdrive_core::api::OnConflict;
+    let srv = TestServer::start_hooked(&[]).await;
+    let a = srv.user("alice").await;
+    let b = srv.user("bob").await;
+    let dir = tagdrive_testkit::temp_dir();
+    let top = a
+        .api
+        .create_folder(a.root.id, "Top", OnConflict::Reject)
+        .await
+        .unwrap();
+    let sub = a
+        .api
+        .create_folder(top.id, "sub", OnConflict::Reject)
+        .await
+        .unwrap();
+    a.api
+        .create_folder(top.id, "empty", OnConflict::Reject)
+        .await
+        .unwrap();
+    let gone = a
+        .api
+        .create_folder(top.id, "gone", OnConflict::Reject)
+        .await
+        .unwrap();
+    let mut expect = Vec::new();
+    for (parent, name, len, seed) in [
+        (top.id, "a.bin", 3 * MIB + 5, 31),
+        (sub.id, "Grüße.bin", 100, 32),
+        (sub.id, "zero.bin", 0, 33),
+        (gone.id, "x.bin", 10, 34),
+    ] {
+        let p = random_file(dir.path(), name, len, seed);
+        let bytes = std::fs::read(&p).unwrap();
+        a.api
+            .upload_file(&Target::new_file(parent, name), &p)
+            .await
+            .unwrap();
+        expect.push((name, bytes));
+    }
+    a.api.trash_node(gone.id).await.unwrap();
+
+    let r = a
+        .api
+        .request(Method::GET, &format!("/nodes/{}/archive", top.id))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["content-type"], "application/zip");
+    assert!(r.headers()[CONTENT_DISPOSITION]
+        .to_str()
+        .unwrap()
+        .contains("Top.zip"));
+    let zip_path = dir.path().join("out.zip");
+    std::fs::write(&zip_path, r.bytes().await.unwrap()).unwrap();
+    let script = r#"
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+assert z.testzip() is None
+for i in z.infolist():
+    print(i.filename, i.file_size)
+"#;
+    let out = std::process::Command::new("python3")
+        .args(["-c", script, zip_path.to_str().unwrap()])
+        .output();
+    let Ok(out) = out else {
+        eprintln!("python3 unavailable: skipping zip validation");
+        srv.finish();
+        return;
+    };
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let listing = String::from_utf8(out.stdout).unwrap();
+    let mut lines: Vec<&str> = listing.lines().collect();
+    lines.sort_unstable();
+    let want = [
+        "Top/ 0".to_owned(),
+        format!("Top/a.bin {}", expect[0].1.len()),
+        "Top/empty/ 0".to_owned(),
+        "Top/sub/ 0".to_owned(),
+        "Top/sub/Grüße.bin 100".to_owned(),
+        "Top/sub/zero.bin 0".to_owned(),
+    ];
+    let mut want: Vec<&str> = want.iter().map(String::as_str).collect();
+    want.sort_unstable();
+    assert_eq!(lines, want);
+
+    // Owner-only, folders only.
+    let r = b
+        .api
+        .request(Method::GET, &format!("/nodes/{}/archive", top.id))
+        .send()
+        .await
+        .unwrap();
+    expect_error(r, StatusCode::NOT_FOUND, "not_found").await;
+    let r = a
+        .api
+        .request(
+            Method::GET,
+            &format!("/nodes/{}/archive", {
+                let kids = a.api.children(top.id).await.unwrap();
+                kids.iter().find(|n| n.name == "a.bin").unwrap().id
+            }),
+        )
+        .send()
+        .await
+        .unwrap();
+    expect_error(r, StatusCode::CONFLICT, "not_a_folder").await;
+    srv.finish();
+}
