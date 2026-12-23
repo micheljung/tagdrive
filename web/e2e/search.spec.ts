@@ -55,7 +55,7 @@ async function workspace(page: Page, prefix: string) {
 async function upload(page: Page, folder: Node, files: { name: string; data: Buffer }[]) {
   await page.goto(`/folders/${folder.id}`);
   await expect(page.getByRole('heading', { name: folder.name })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Upload' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Upload', exact: true })).toBeEnabled();
   await page.getByTestId('file-input').setInputFiles(files.map((f) => ({ ...f, buffer: f.data, mimeType: 'application/octet-stream' })));
   for (const f of files) {
     await expect(page.locator(`[data-testid="upload-item"][data-name="${f.name}"]`)).toHaveAttribute('data-phase', 'done');
