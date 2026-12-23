@@ -17,6 +17,21 @@ test('admin edits a user quota; non-admin cannot see the admin page', async ({ b
   const admin = await adminCtx.newPage();
   await login(admin, 'admin');
   await admin.getByTestId('nav-admin').click();
+  await expect(admin.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await expect(admin.getByTestId('stat-users')).toContainText('2');
+  await admin.getByRole('link', { name: 'Storage', exact: true }).click();
+  await expect(admin.getByTestId('storage-user')).toHaveCount(2);
+
+  // No section scrolls sideways on a phone, and the account actions stay reachable.
+  await admin.setViewportSize({ width: 360, height: 780 });
+  for (const path of ['/admin', '/admin/storage', '/admin/users']) {
+    await admin.goto(path);
+    await expect(admin.locator('.page-head h1')).toBeVisible();
+    await expect(admin.getByText('Loading…')).toHaveCount(0);
+    expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  }
+  await expect(admin.getByRole('button', { name: 'Disable' })).toBeVisible();
+  await admin.setViewportSize({ width: 1280, height: 720 });
   await expect(admin.getByRole('heading', { name: 'Users' })).toBeVisible();
   const userRow = admin.locator('[data-testid="user-row"][data-email="user@example.test"]');
   await expect(userRow).toBeVisible();

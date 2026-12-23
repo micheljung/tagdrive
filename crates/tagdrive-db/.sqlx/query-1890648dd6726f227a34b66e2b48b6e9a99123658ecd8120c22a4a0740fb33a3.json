@@ -1,0 +1,76 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.user_id AS \"user_id!: String\", u.email AS user_email, u.display_name AS user_name,\n                  a.kind AS \"kind!: String\", a.subject AS \"subject: String\", a.at AS \"at!: i64\"\n           FROM (\n             SELECT * FROM (\n               SELECT user_id, kind, created_at AS at,\n                      COALESCE(json_extract(payload, '$.node.name'), json_extract(payload, '$.label.name'))\n                        AS subject\n               FROM changes\n               -- Creating a user's root folder is not something the user did.\n               WHERE kind != 'node.created' OR json_extract(payload, '$.node.parent_id') IS NOT NULL\n               ORDER BY created_at DESC LIMIT ?1)\n             UNION ALL\n             SELECT * FROM (\n               SELECT id AS user_id, 'login' AS kind, last_login_at AS at, NULL AS subject\n               FROM users WHERE last_login_at IS NOT NULL ORDER BY last_login_at DESC LIMIT ?1)\n           ) a JOIN users u ON u.id = a.user_id\n           ORDER BY a.at DESC LIMIT ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "user_id!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "user_email",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "name": "user_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "name": "kind!: String",
+        "ordinal": 3,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "subject: String",
+        "ordinal": 4,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "at!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "last_login_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "1890648dd6726f227a34b66e2b48b6e9a99123658ecd8120c22a4a0740fb33a3"
+}

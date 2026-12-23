@@ -5,6 +5,7 @@ use std::path::Path;
 use axum::extract::State;
 use axum::Json;
 use serde_json::{json, Value};
+use tagdrive_core::api::admin::DiskSpace;
 
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -77,8 +78,13 @@ fn probe_writable(dir: &Path) -> std::io::Result<()> {
     std::fs::remove_file(&probe)
 }
 
-#[cfg(unix)]
 fn free_bytes(dir: &Path) -> Option<u64> {
+    disk_space(dir).map(|d| d.free_bytes)
+}
+
+/// Capacity of the volume holding `dir`.
+#[cfg(unix)]
+pub(crate) fn disk_space(dir: &Path) -> Option<DiskSpace> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
     // SAFETY: zeroed statvfs is a valid out-parameter; `c` is a valid NUL-terminated path.
@@ -87,10 +93,20 @@ fn free_bytes(dir: &Path) -> Option<u64> {
         return None;
     }
     #[allow(clippy::unnecessary_cast)]
-    Some(st.f_bavail as u64 * st.f_frsize as u64)
+    let (frsize, blocks, bfree, bavail) = (
+        st.f_frsize as u64,
+        st.f_blocks as u64,
+        st.f_bfree as u64,
+        st.f_bavail as u64,
+    );
+    Some(DiskSpace {
+        total_bytes: blocks * frsize,
+        used_bytes: blocks.saturating_sub(bfree) * frsize,
+        free_bytes: bavail * frsize,
+    })
 }
 
 #[cfg(not(unix))]
-fn free_bytes(_dir: &Path) -> Option<u64> {
+pub(crate) fn disk_space(_dir: &Path) -> Option<DiskSpace> {
     None
 }

@@ -183,6 +183,13 @@ async fn ac14_bearer_cannot_admin() {
         .unwrap();
     expect_error(r, StatusCode::FORBIDDEN, "session_required").await;
     let r = plain()
+        .get(srv.url("/api/v1/admin/overview"))
+        .bearer_auth(&secret)
+        .send()
+        .await
+        .unwrap();
+    expect_error(r, StatusCode::FORBIDDEN, "session_required").await;
+    let r = plain()
         .patch(srv.url(&format!("/api/v1/admin/users/{uid}")))
         .bearer_auth(&secret)
         .json(&json!({"quota_bytes": 1}))
@@ -299,4 +306,75 @@ async fn ac14_admin_sets_quota() {
         .await
         .unwrap();
     expect_error(r, StatusCode::FORBIDDEN, "csrf").await;
+}
+
+#[tokio::test]
+async fn admin_overview_aggregates_without_leaking_names() {
+    let srv = TestServer::start().await;
+    let a = srv.user("alice").await;
+    let b = srv.user("bob").await;
+    a.upload(a.root.id, "mine.MP4", 3000, 1).await;
+    b.upload(b.root.id, "secret-plan.pdf", 2000, 2).await;
+    b.upload(b.root.id, "noext", 500, 3).await;
+    b.upload(b.root.id, ".zip", 100, 4).await;
+    b.upload(b.root.id, "x.fire-carol", 50, 5).await;
+
+    let get = |c: &Browser| c.client.get(srv.url("/api/v1/admin/overview")).send();
+    expect_error(
+        get(&b.browser).await.unwrap(),
+        StatusCode::FORBIDDEN,
+        "forbidden",
+    )
+    .await;
+
+    let r = get(&a.browser).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let text = r.text().await.unwrap();
+    assert!(!text.contains("secret-plan"), "{text}");
+    assert!(!text.contains("fire-carol"), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["users"], 2);
+    assert_eq!(v["users_new"], 2);
+    assert_eq!(v["files"], 5);
+    assert_eq!(v["files_new"], 5);
+    assert_eq!(v["stored_bytes"], 5650);
+    assert_eq!(v["trashed_files"], 0);
+    assert_eq!(v["version_bytes"], 0);
+    let by_type: Vec<(&str, u64, u64)> = v["categories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["category"].as_str().unwrap(),
+                c["files"].as_u64().unwrap(),
+                c["bytes"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    // A leading dot is not an extension.
+    assert_eq!(
+        by_type,
+        [("video", 1, 3000), ("document", 1, 2000), ("other", 3, 650)]
+    );
+    let largest = v["largest"].as_array().unwrap();
+    assert_eq!(largest[0]["name"], "mine.MP4");
+    assert_eq!(largest[0]["extension"], "mp4");
+    assert_eq!(largest[1]["name"], Value::Null);
+    assert_eq!(largest[1]["extension"], "pdf");
+    assert_eq!(largest[1]["owner"]["id"], b.id.as_str());
+
+    let activity = v["activity"].as_array().unwrap();
+    assert!(activity.iter().any(|e| e["name"] == "mine.MP4"));
+    assert!(activity
+        .iter()
+        .filter(|e| e["user"]["id"] == b.id.as_str())
+        .all(|e| e["name"] == Value::Null));
+    assert!(activity
+        .iter()
+        .any(|e| e["user"]["id"] == b.id.as_str() && e["change"] == "node.created"));
+    assert!(activity.iter().any(|e| e["change"] == Value::Null));
+    // Root folder creation is not listed: one event per upload.
+    let created = activity.iter().filter(|e| e["change"] == "node.created");
+    assert_eq!(created.count(), 5);
 }

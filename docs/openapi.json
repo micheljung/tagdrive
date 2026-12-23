@@ -14,6 +14,48 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/admin/overview": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Instance-wide storage and activity figures.",
+        "operationId": "overview",
+        "responses": {
+          "200": {
+            "description": "Current figures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`session_required`: bearer tokens are not accepted; `forbidden`: admin role required; `account_disabled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "tags": [
@@ -4297,6 +4339,136 @@
   },
   "components": {
     "schemas": {
+      "ActivityView": {
+        "type": "object",
+        "required": [
+          "user",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "change": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChangeKind",
+                "description": "`None` is a sign-in."
+              }
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Node or label name; only for the caller's own events."
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserRef"
+          }
+        }
+      },
+      "AdminOverview": {
+        "type": "object",
+        "description": "`GET /admin/overview` response: instance-wide figures.",
+        "required": [
+          "users",
+          "users_new",
+          "files",
+          "files_new",
+          "stored_bytes",
+          "categories",
+          "trashed_files",
+          "trashed_bytes",
+          "version_bytes",
+          "largest",
+          "activity"
+        ],
+        "properties": {
+          "activity": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityView"
+            },
+            "description": "Newest first, at most 15."
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryUsage"
+            },
+            "description": "Files not in the trash, by type; categories without files are omitted."
+          },
+          "disk": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DiskSpace",
+                "description": "`None` if the volume cannot be queried."
+              }
+            ]
+          },
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files not in the trash.",
+            "minimum": 0
+          },
+          "files_new": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files created in the last 24 hours.",
+            "minimum": 0
+          },
+          "largest": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LargeFileView"
+            },
+            "description": "Largest files first, at most 10."
+          },
+          "stored_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes of unique blocks in the block store (after deduplication).",
+            "minimum": 0
+          },
+          "trashed_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "trashed_files": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "users": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "users_new": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Users first seen in the last 24 hours.",
+            "minimum": 0
+          },
+          "version_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Superseded file versions still retained.",
+            "minimum": 0
+          }
+        }
+      },
       "AdminUserPage": {
         "type": "object",
         "description": "`GET /admin/users?after=<id>&limit=<n>` response (keyset pagination by id).",
@@ -4393,6 +4565,29 @@
         "type": "string",
         "description": "BLAKE3-256 of the block content, lowercase hex",
         "pattern": "^[0-9a-f]{64}$"
+      },
+      "CategoryUsage": {
+        "type": "object",
+        "required": [
+          "category",
+          "files",
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "category": {
+            "$ref": "#/components/schemas/FileCategory"
+          },
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
       },
       "ChangeCursor": {
         "type": "object",
@@ -4783,6 +4978,32 @@
           }
         }
       },
+      "DiskSpace": {
+        "type": "object",
+        "description": "The data volume. `used + free` can be less than `total` (blocks reserved by the filesystem).",
+        "required": [
+          "total_bytes",
+          "used_bytes",
+          "free_bytes"
+        ],
+        "properties": {
+          "free_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "used_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "description": "Error body of every non-2xx JSON response.",
@@ -4808,6 +5029,18 @@
             "description": "Human-readable description."
           }
         }
+      },
+      "FileCategory": {
+        "type": "string",
+        "description": "File category, derived from the name extension.",
+        "enum": [
+          "video",
+          "image",
+          "document",
+          "audio",
+          "archive",
+          "other"
+        ]
       },
       "Health": {
         "type": "object",
@@ -5005,6 +5238,43 @@
           "name": {
             "type": "string",
             "description": "Stored (NFC) name; unique per user by name key."
+          }
+        }
+      },
+      "LargeFileView": {
+        "type": "object",
+        "required": [
+          "id",
+          "owner",
+          "extension",
+          "category",
+          "size"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/FileCategory"
+          },
+          "extension": {
+            "type": "string",
+            "description": "Lowercase name extension, empty when there is none. For other users' files also empty unless it is a\nrecognised file type."
+          },
+          "id": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only for the caller's own files; other users' names are private."
+          },
+          "owner": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -5714,6 +5984,30 @@
         "type": "string",
         "format": "uuid",
         "description": "A user account."
+      },
+      "UserRef": {
+        "type": "object",
+        "description": "Who a file or event belongs to.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        }
       }
     },
     "responses": {

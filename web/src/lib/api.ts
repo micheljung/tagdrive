@@ -1,6 +1,7 @@
 // Fetch wrapper for /api/v1: session cookie, CSRF header, client id, JSON errors, 401 → login redirect.
 
 import type {
+  AdminOverview,
   AdminUserPage,
   ChangesPage,
   AdminUserView,
@@ -260,6 +261,7 @@ export const api = {
   changes: (cursor: string, wait: number, signal?: AbortSignal) =>
     request<ChangesPage>('GET', '/changes', { query: { cursor, wait }, signal }),
 
+  adminOverview: () => request<AdminOverview>('GET', '/admin/overview'),
   adminUsers: async () => {
     const out: AdminUserView[] = [];
     let after: string | null = null;

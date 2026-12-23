@@ -1,0 +1,63 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT\n             (SELECT COUNT(*) FROM users) AS \"users!: i64\",\n             (SELECT COUNT(*) FROM users WHERE created_at >= ?1) AS \"users_new!: i64\",\n             (SELECT COUNT(*) FROM nodes WHERE kind = 'file' AND trashed_at IS NULL AND created_at >= ?1)\n               AS \"files_new!: i64\",\n             (SELECT COUNT(*) FROM nodes WHERE kind = 'file' AND trashed_at IS NOT NULL) AS \"trashed_files!: i64\",\n             (SELECT COALESCE(SUM(size), 0) FROM nodes WHERE kind = 'file' AND trashed_at IS NOT NULL)\n               AS \"trashed_bytes!: i64\",\n             (SELECT COALESCE(SUM(size), 0) FROM revisions WHERE superseded_at IS NOT NULL)\n               AS \"version_bytes!: i64\",\n             (SELECT COALESCE(SUM(size), 0) FROM blocks) AS \"block_bytes!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "users!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "users_new!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "files_new!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "trashed_files!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "trashed_bytes!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "version_bytes!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "block_bytes!: i64",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "91a64a618367bf709b48d9258ec5b98b4dfc37ad5e3486f5bb553534b3d64f66"
+}

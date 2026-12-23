@@ -14,8 +14,8 @@ content-defined blocks.
 - **Folders + labels** — one parent folder per file or folder, many flat labels per item; label views with
   "all of" / "any of" filters.
 - **Web UI** (embedded in the binary) — browse, drag & drop uploads with progress and resume, labels, rename,
-  move, trash/restore, usage bar, admin page for users and quotas; follows the change feed, so changes from the
-  CLI or other browsers appear without a reload.
+  move, trash/restore, usage bar, admin pages (overview, storage, users
+  and quotas); follows the change feed, so changes from the CLI or other browsers appear without a reload.
 - **Search and everyday comforts** — name search across the drive (case-insensitive, all words) with type,
   modified and label filters and each result's location; a *Recent* view; list or grid view with thumbnails for
   small images; sortable columns; multi-select with bulk move, label, download and trash; previews for images,

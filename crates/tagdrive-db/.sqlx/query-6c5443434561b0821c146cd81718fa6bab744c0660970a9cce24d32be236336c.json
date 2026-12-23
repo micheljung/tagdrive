@@ -1,0 +1,35 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT CASE WHEN length(rtrim(name_key, replace(name_key, '.', ''))) > 1\n                    THEN substr(name_key, length(rtrim(name_key, replace(name_key, '.', ''))) + 1)\n                    ELSE '' END AS \"extension!: String\",\n                  COUNT(*) AS \"files!: i64\",\n                  COALESCE(SUM(size), 0) AS \"bytes!: i64\"\n           FROM nodes WHERE kind = 'file' AND trashed_at IS NULL\n           GROUP BY 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "extension!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "files!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "bytes!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "6c5443434561b0821c146cd81718fa6bab744c0660970a9cce24d32be236336c"
+}

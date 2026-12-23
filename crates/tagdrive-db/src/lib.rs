@@ -4,6 +4,7 @@
 //! transaction (`Db::begin_write` issues `BEGIN IMMEDIATE` on the single writer connection).
 //! Rows use raw types: `String` ids (UUIDv7 text), `Vec<u8>`/`&[u8]` 32-byte hashes, `i64` unix ms.
 
+pub mod admin;
 pub mod blocks;
 pub mod changes;
 pub mod gc;

@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT n.id AS \"id!\", n.owner_id AS \"owner_id!\", u.email AS owner_email,\n                  u.display_name AS owner_name, n.name AS \"name!\", n.name_key AS \"name_key!\", n.size AS \"size!\"\n           FROM nodes n JOIN users u ON u.id = n.owner_id\n           WHERE n.kind = 'file' AND n.trashed_at IS NULL\n           ORDER BY n.size DESC, n.id LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "owner_id!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "owner_id"
+          }
+        }
+      },
+      {
+        "name": "owner_email",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "name": "owner_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "name": "name!",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "name_key!",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "name_key"
+          }
+        }
+      },
+      {
+        "name": "size!",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "nodes",
+            "name": "size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "db3c4fda48069d36ce0f5c42958ed157f9527cad7d1d4568c2e302f2f9aaf28e"
+}

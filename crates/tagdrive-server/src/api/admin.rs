@@ -1,22 +1,164 @@
-//! Admin endpoints (session-only, admin role): `GET /api/v1/admin/users`, `PATCH /api/v1/admin/users/{id}`.
+//! Admin endpoints (session-only, admin role): `GET /api/v1/admin/overview`,
+//! `GET /api/v1/admin/users`, `PATCH /api/v1/admin/users/{id}`.
 
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
-use tagdrive_core::api::admin::{AdminUserPage, AdminUserView, UpdateUser};
-use tagdrive_db::sessions;
+use tagdrive_core::api::admin::{
+    ActivityView, AdminOverview, AdminUserPage, AdminUserView, CategoryUsage, FileCategory,
+    LargeFileView, UpdateUser, UserRef,
+};
+use tagdrive_core::api::changes::ChangeKind;
 use tagdrive_db::users::{self, User};
+use tagdrive_db::{admin as stats, sessions};
 
+use super::health::disk_space;
 use super::me::bytes;
 use crate::auth::AdminUser;
 use crate::error::{ApiError, ApiResult};
 use crate::openapi::ErrorBody;
+use crate::service::search::{ARCHIVE, AUDIO, DOCUMENT, IMAGE, VIDEO};
 use crate::state::AppState;
 
 const DEFAULT_LIMIT: i64 = 50;
 const MAX_LIMIT: i64 = 500;
+const LARGEST_FILES: i64 = 10;
+const RECENT_ACTIVITY: i64 = 15;
+const DAY_MS: i64 = 24 * 3600 * 1000;
+
+const CATEGORIES: [(FileCategory, &[&str]); 5] = [
+    (FileCategory::Video, VIDEO),
+    (FileCategory::Image, IMAGE),
+    (FileCategory::Document, DOCUMENT),
+    (FileCategory::Audio, AUDIO),
+    (FileCategory::Archive, ARCHIVE),
+];
+
+fn category(extension: &str) -> FileCategory {
+    CATEGORIES
+        .iter()
+        .find(|(_, exts)| exts.contains(&extension))
+        .map_or(FileCategory::Other, |(c, _)| *c)
+}
+
+fn user_ref(id: &str, email: Option<String>, display_name: Option<String>) -> ApiResult<UserRef> {
+    Ok(UserRef {
+        id: id.parse().map_err(ApiError::internal)?,
+        email,
+        display_name,
+    })
+}
+
+/// Instance-wide storage and activity figures.
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/overview",
+    tag = "admin",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "Current figures.", body = AdminOverview),
+        (status = 403, description = "`session_required`: bearer tokens are not accepted; `forbidden`: admin \
+            role required; `account_disabled`.", body = ErrorBody),
+    ),
+)]
+pub async fn overview(
+    State(state): State<AppState>,
+    AdminUser(admin): AdminUser,
+) -> ApiResult<Json<AdminOverview>> {
+    let since = state.clock().now_ms().saturating_sub(DAY_MS);
+    let mut conn = state.db().read().await.map_err(ApiError::internal)?;
+    let totals = stats::totals(&mut conn, since)
+        .await
+        .map_err(ApiError::internal)?;
+
+    let mut categories: Vec<CategoryUsage> = CATEGORIES
+        .iter()
+        .map(|(c, _)| *c)
+        .chain([FileCategory::Other])
+        .map(|category| CategoryUsage {
+            category,
+            files: 0,
+            bytes: 0,
+        })
+        .collect();
+    for row in stats::usage_by_extension(&mut conn)
+        .await
+        .map_err(ApiError::internal)?
+    {
+        let c = category(&row.extension);
+        if let Some(total) = categories.iter_mut().find(|t| t.category == c) {
+            total.files += bytes(row.files);
+            total.bytes += bytes(row.bytes);
+        }
+    }
+    categories.retain(|c| c.files > 0);
+
+    let largest = stats::largest_files(&mut conn, LARGEST_FILES)
+        .await
+        .map_err(ApiError::internal)?
+        .into_iter()
+        .map(|f| {
+            let extension = f
+                .name_key
+                .rsplit_once('.')
+                .filter(|(stem, _)| !stem.is_empty())
+                .map_or_else(String::new, |(_, e)| e.to_owned());
+            let own = f.owner_id == admin.user_id;
+            let category = category(&extension);
+            // An unrecognised "extension" is free text from the name (`x.salary list`).
+            let extension = if own || category != FileCategory::Other {
+                extension
+            } else {
+                String::new()
+            };
+            Ok(LargeFileView {
+                id: f.id.parse().map_err(ApiError::internal)?,
+                name: own.then_some(f.name),
+                owner: user_ref(&f.owner_id, f.owner_email, f.owner_name)?,
+                category,
+                extension,
+                size: bytes(f.size),
+            })
+        })
+        .collect::<ApiResult<Vec<_>>>()?;
+
+    let activity = stats::recent_activity(&mut conn, RECENT_ACTIVITY)
+        .await
+        .map_err(ApiError::internal)?
+        .into_iter()
+        .map(|a| {
+            let change = match a.kind.as_str() {
+                "login" => None,
+                k => Some(ChangeKind::parse(k).ok_or_else(|| {
+                    ApiError::internal(std::io::Error::other(format!("unknown change kind {k:?}")))
+                })?),
+            };
+            Ok(ActivityView {
+                name: a.subject.filter(|_| a.user_id == admin.user_id),
+                user: user_ref(&a.user_id, a.user_email, a.user_name)?,
+                change,
+                at: a.at,
+            })
+        })
+        .collect::<ApiResult<Vec<_>>>()?;
+
+    Ok(Json(AdminOverview {
+        users: bytes(totals.users),
+        users_new: bytes(totals.users_new),
+        files: categories.iter().map(|c| c.files).sum(),
+        files_new: bytes(totals.files_new),
+        stored_bytes: bytes(totals.block_bytes),
+        disk: disk_space(&state.config().storage.data_dir),
+        categories,
+        trashed_files: bytes(totals.trashed_files),
+        trashed_bytes: bytes(totals.trashed_bytes),
+        version_bytes: bytes(totals.version_bytes),
+        largest,
+        activity,
+    }))
+}
 
 fn view(u: User) -> ApiResult<AdminUserView> {
     Ok(AdminUserView {

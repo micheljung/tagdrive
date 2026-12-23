@@ -146,7 +146,7 @@
     {:else if route.name === 'tokens'}
       <Tokens />
     {:else if route.name === 'admin'}
-      <Admin />
+      <Admin tab={route.tab} />
     {:else}
       <div class="card empty"><strong>Page not found</strong><a href="/">Back to My Drive</a></div>
     {/if}

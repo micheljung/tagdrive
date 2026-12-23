@@ -48,6 +48,7 @@ use crate::api;
         api::tokens::list,
         api::tokens::create,
         api::tokens::revoke,
+        api::admin::overview,
         api::admin::list_users,
         api::admin::update_user,
         api::nodes::root,

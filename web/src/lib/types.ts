@@ -92,6 +92,47 @@ export interface AdminUserPage {
   next_after: string | null;
 }
 
+export type FileCategory = 'video' | 'image' | 'document' | 'audio' | 'archive' | 'other';
+
+export interface UserRef {
+  id: string;
+  email: string | null;
+  display_name: string | null;
+}
+
+export interface LargeFileView {
+  id: string;
+  owner: UserRef;
+  /** `null` for other users' files. */
+  name: string | null;
+  extension: string;
+  category: FileCategory;
+  size: number;
+}
+
+export interface ActivityView {
+  user: UserRef;
+  /** `null` is a sign-in. */
+  change: ChangeKind | null;
+  name: string | null;
+  at: number;
+}
+
+export interface AdminOverview {
+  users: number;
+  users_new: number;
+  files: number;
+  files_new: number;
+  stored_bytes: number;
+  disk: { total_bytes: number; used_bytes: number; free_bytes: number } | null;
+  categories: { category: FileCategory; files: number; bytes: number }[];
+  trashed_files: number;
+  trashed_bytes: number;
+  version_bytes: number;
+  largest: LargeFileView[];
+  activity: ActivityView[];
+}
+
 export type UploadState = 'receiving' | 'processing' | 'committed' | 'failed' | 'aborted';
 
 export interface UploadStatus {

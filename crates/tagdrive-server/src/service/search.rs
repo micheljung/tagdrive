@@ -12,20 +12,20 @@ use super::{
     DriveService, ServiceResult,
 };
 
-const IMAGE: &[&str] = &[
+pub(crate) const IMAGE: &[&str] = &[
     "avif", "bmp", "gif", "heic", "heif", "ico", "jpeg", "jpg", "png", "svg", "tif", "tiff", "webp",
 ];
-const VIDEO: &[&str] = &[
+pub(crate) const VIDEO: &[&str] = &[
     "3gp", "avi", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "ogv", "webm", "wmv",
 ];
-const AUDIO: &[&str] = &[
+pub(crate) const AUDIO: &[&str] = &[
     "aac", "aif", "aiff", "flac", "m4a", "mid", "midi", "mp3", "oga", "ogg", "opus", "wav", "wma",
 ];
-const DOCUMENT: &[&str] = &[
+pub(crate) const DOCUMENT: &[&str] = &[
     "csv", "doc", "docx", "epub", "md", "odp", "ods", "odt", "pdf", "ppt", "pptx", "rtf", "tex",
     "txt", "xls", "xlsx",
 ];
-const ARCHIVE: &[&str] = &[
+pub(crate) const ARCHIVE: &[&str] = &[
     "7z", "bz2", "gz", "rar", "tar", "tbz2", "tgz", "txz", "xz", "zip", "zst",
 ];
 

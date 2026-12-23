@@ -56,6 +56,7 @@ fn auth_routes() -> Router<AppState> {
         .route("/me", get(me::get_me))
         .route("/tokens", get(tokens::list).post(tokens::create))
         .route("/tokens/{id}", delete(tokens::revoke))
+        .route("/admin/overview", get(admin::overview))
         .route("/admin/users", get(admin::list_users))
         .route("/admin/users/{id}", patch(admin::update_user))
 }

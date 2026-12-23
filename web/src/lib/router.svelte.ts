@@ -2,6 +2,8 @@
 
 import { parseSearch, type SearchQuery } from './search';
 
+export type AdminTab = 'overview' | 'storage' | 'users';
+
 export type Route =
   | { name: 'drive'; folder: string | null }
   | { name: 'labels'; ids: string[]; mode: 'all' | 'any' }
@@ -9,7 +11,7 @@ export type Route =
   | { name: 'recent' }
   | { name: 'trash' }
   | { name: 'tokens' }
-  | { name: 'admin' }
+  | { name: 'admin'; tab: AdminTab }
   | { name: 'notfound' };
 
 export function parse(pathname: string, search: string): Route {
@@ -35,7 +37,7 @@ export function parse(pathname: string, search: string): Route {
     case 'tokens':
       return { name: 'tokens' };
     case 'admin':
-      return { name: 'admin' };
+      return { name: 'admin', tab: parts[1] === 'storage' || parts[1] === 'users' ? parts[1] : 'overview' };
     default:
       return { name: 'notfound' };
   }

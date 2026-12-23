@@ -116,6 +116,8 @@ in-flight requests for up to `server.shutdown_timeout_secs`.
   transaction commits, and possession is granted only for verified, fsynced bytes.
 - Tenant isolation over bandwidth: dedup saves disk only; no response reveals another user's blocks, usage or
   activity (per-user possession checks, owner-only block reads, identical PUT responses, per-user feed sequence).
+  The exception is the session-only admin role: it sees every user's storage use, file sizes and recognised file
+  types, and the kind and time of their changes and latest sign-in, but never their file or label names.
 - Bounded memory: every byte path streams with fixed buffers; the largest in-memory unit is one block (≤ 4 MiB),
   bounded by permits. Targets: idle RSS < 30 MB, < 100 MB while transferring a 2 GiB file.
 - Lock order: at most one hash-stripe lock, always acquired before the writer connection.
