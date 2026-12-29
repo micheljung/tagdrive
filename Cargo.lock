@@ -2870,7 +2870,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "clap",
  "dashmap",
@@ -2914,7 +2914,7 @@ name = "tagdrive-testkit"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "getrandom 0.4.4",
  "jsonwebtoken",
  "libc",
